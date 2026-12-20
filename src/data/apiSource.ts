@@ -230,6 +230,14 @@ export class ApiSource implements DataSource {
     const r = await this.req<Member[] | { added: number }>("/members", { method: "POST", body: JSON.stringify({ wardId, names }) });
     return Array.isArray(r) ? r : [];
   }
+  async memberCounts() {
+    return this.req<Partial<Record<WardId, number>>>("/members/count");
+  }
+  async clearMembers(wardId: WardId) {
+    const r = await this.req<{ removed: number }>(`/members?ward=${wardId}`, { method: "DELETE" });
+    this.storage.removeItem(this.namesKey(wardId));
+    return r.removed;
+  }
   async removeMember(id: string) {
     await this.req(`/members/${encodeURIComponent(id)}`, { method: "DELETE" });
   }

@@ -111,4 +111,17 @@ describe("API de nomes", () => {
     const left = raw.prepare("SELECT date FROM attendance_marks").all() as { date: string }[];
     expect(left.map((r) => r.date)).toEqual(["2026-12-13"]);
   });
+
+  it("administrador vê só as quantidades, não duplica nomes ao reenviar e apaga a lista de uma ala", async () => {
+    await call("admin@x.com", "POST", "/members", { wardId: "jaragua", names: ["Ana Souza", "Bruno Lima", "Ana Souza"] });
+    await call("admin@x.com", "POST", "/members", { wardId: "jaragua", names: ["ana souza", "Carla Dias"] });
+    const counts = await j(call("admin@x.com", "GET", "/members/count"));
+    expect(counts.jaragua).toBe(3);
+    expect(counts.pirituba).toBe(0);
+    expect((await call("estaca@x.com", "GET", "/members/count")).status).toBe(403);
+    expect((await call("bispo.pirituba@x.com", "DELETE", "/members?ward=jaragua")).status).toBe(403);
+    const r = await j(call("admin@x.com", "DELETE", "/members?ward=jaragua"));
+    expect(r.removed).toBe(3);
+    expect((await j(call("admin@x.com", "GET", "/members/count"))).jaragua).toBe(0);
+  });
 });

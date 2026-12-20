@@ -175,6 +175,17 @@ export async function handleApi(req: Request, env: Env, deps: Deps = {}): Promis
     // O administrador importa a lista, mas não recebe os nomes de volta.
     return json(canSeeNames(user, b.wardId) ? added : { added: added.length }, 201);
   }
+  if (path === "/members/count" && method === "GET") {
+    const wards = visibleWards(user).filter((w) => canAddNames(user, w));
+    if (!wards.length) return denyNames();
+    const all = await names.memberCounts();
+    return json(Object.fromEntries(wards.map((w) => [w, all[w] ?? 0])));
+  }
+  if (path === "/members" && method === "DELETE") {
+    const ward = url.searchParams.get("ward");
+    if (!isWardId(ward) || !canAddNames(user, ward)) return denyNames();
+    return json({ removed: await names.clearWard(ward) });
+  }
   const memberMatch = path.match(/^\/members\/([^/]+)$/);
   if (memberMatch && (method === "PATCH" || method === "DELETE")) {
     const m = await names.member(decodeURIComponent(memberMatch[1]));

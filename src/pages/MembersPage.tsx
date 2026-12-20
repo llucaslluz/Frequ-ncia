@@ -1,5 +1,5 @@
 import { ArrowLeft, Check, Circle, ListChecks, Pencil, Search, Trash2, UserPlus, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { addDays, formatDateBR, lastSunday } from "../../shared/dates";
 import { canAddNames, canSeeNames } from "../../shared/permissions";
 import type { Member, WardId } from "../../shared/types";
@@ -287,14 +287,45 @@ function AdminImport({ wards }: { wards: WardId[] }) {
   const [wardId, setWardId] = useState<WardId>(wards[0]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [counts, setCounts] = useState<Partial<Record<WardId, number>>>({});
+  const [confirmClear, setConfirmClear] = useState(false);
   const parsed = parseNames(text, []);
+  const current = counts[wardId] ?? 0;
+
+  const loadCounts = useCallback(async () => {
+    if (!source) return;
+    try {
+      setCounts(await source.memberCounts());
+    } catch {
+      /* sem conexão: mantém o que tinha */
+    }
+  }, [source]);
+  useEffect(() => {
+    loadCounts();
+  }, [loadCounts]);
+
   async function send() {
     if (!source || parsed.names.length === 0) return;
     setBusy(true);
     try {
       await source.addMembers(wardId, parsed.names);
-      toast(`${parsed.names.length} nomes enviados para a ala ${wardName(wardId)}.`);
+      toast(`Lista enviada para a ala ${wardName(wardId)}.`);
       setText("");
+      await loadCounts();
+    } catch (e) {
+      toast((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function clear() {
+    if (!source) return;
+    setBusy(true);
+    try {
+      const n = await source.clearMembers(wardId);
+      toast(`${n} nomes apagados da ala ${wardName(wardId)}.`);
+      setConfirmClear(false);
+      await loadCounts();
     } catch (e) {
       toast((e as Error).message);
     } finally {
@@ -307,20 +338,41 @@ function AdminImport({ wards }: { wards: WardId[] }) {
         <button className="rounded-full p-2 hover:bg-slate-100" onClick={() => navigate("ajustes")} aria-label="Voltar">
           <ArrowLeft className="h-6 w-6 text-navy-700" />
         </button>
-        <h1 className="text-2xl font-bold">Enviar lista de membros</h1>
+        <h1 className="text-2xl font-bold">Listas de membros</h1>
       </header>
-      <InfoBox>Você pode enviar a lista inicial de nomes de cada ala. Depois de enviada, só o bispado e a secretaria da ala veem os nomes e podem incluir ou tirar pessoas.</InfoBox>
+      <InfoBox>Envie a lista de nomes de cada ala. Depois de enviada, só o bispado e a secretaria da ala veem os nomes e podem incluir ou tirar pessoas. Nomes que já estão na lista são ignorados.</InfoBox>
       <div className="-mx-5 overflow-x-auto px-5">
         <div className="flex gap-2">
           {WARDS.filter((w) => wards.includes(w.id)).map((w) => (
-            <button key={w.id} className={wardId === w.id ? "chip-on" : "chip-off"} onClick={() => setWardId(w.id)}>{w.name}</button>
+            <button key={w.id} className={wardId === w.id ? "chip-on" : "chip-off"} onClick={() => { setWardId(w.id); setConfirmClear(false); }}>
+              {w.name} <span className="opacity-70">({counts[w.id] ?? 0})</span>
+            </button>
           ))}
         </div>
       </div>
+      <p className="text-sm text-slate-600">
+        A ala {wardName(wardId)} tem <b className="text-navy-700">{current}</b> {current === 1 ? "nome" : "nomes"} na lista.
+      </p>
       <textarea className="input min-h-48" placeholder="Um nome por linha" value={text} onChange={(e) => setText(e.target.value)} aria-label="Nomes" />
       <button className="btn-primary w-full" disabled={busy || parsed.names.length === 0} onClick={send}>
         <UserPlus className="h-5 w-5" /> Enviar {parsed.names.length || ""} nomes para {wardName(wardId)}
       </button>
+      {current > 0 &&
+        (!confirmClear ? (
+          <button className="btn-ghost w-full text-red-600" disabled={busy} onClick={() => setConfirmClear(true)}>
+            <Trash2 className="h-5 w-5" /> Apagar a lista de {wardName(wardId)}
+          </button>
+        ) : (
+          <div className="card space-y-3 p-4">
+            <p className="text-sm text-slate-700">
+              Apagar os <b>{current} nomes</b> da ala {wardName(wardId)} e todas as chamadas por nome dessa ala? Os números de presença lançados não são apagados.
+            </p>
+            <div className="flex gap-2">
+              <button className="btn-ghost flex-1" onClick={() => setConfirmClear(false)}>Cancelar</button>
+              <button className="btn-danger flex-1" disabled={busy} onClick={clear}>Apagar</button>
+            </div>
+          </div>
+        ))}
     </div>
   );
 }

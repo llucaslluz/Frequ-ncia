@@ -189,6 +189,20 @@ export class DemoSource implements DataSource {
     this.store.persist();
     return canSeeNames(this.user, wardId) ? added : [];
   }
+  async memberCounts() {
+    const out: Partial<Record<WardId, number>> = {};
+    for (const w of visibleWards(this.user)) if (canAddNames(this.user, w)) out[w] = this.store.get().members[w].filter(Boolean).length;
+    return out;
+  }
+  async clearMembers(wardId: WardId) {
+    if (!canAddNames(this.user, wardId)) throw new PermissionError();
+    const st = this.store.get();
+    const n = st.members[wardId].filter(Boolean).length;
+    st.members[wardId] = [];
+    for (const k of Object.keys(st.chamadas)) if (k.startsWith(`${wardId}|`)) delete st.chamadas[k];
+    this.store.persist();
+    return n;
+  }
   async removeMember(id: string) {
     for (const w of visibleWards(this.user)) {
       if (!canSeeNames(this.user, w)) continue;

@@ -46,6 +46,10 @@ export interface DataSource {
   members(wardId: WardId): Promise<Member[]>;
   addMembers(wardId: WardId, names: string[]): Promise<Member[]>;
   removeMember(id: string): Promise<void>;
+  /** Quantos nomes há em cada ala que o usuário pode alimentar (sem os nomes). */
+  memberCounts(): Promise<Partial<Record<WardId, number>>>;
+  /** Apaga todos os nomes e chamadas por nome de uma ala. */
+  clearMembers(wardId: WardId): Promise<number>;
   /** Chamadas salvas dos domingos pedidos: data -> marcações. Domingo sem chave = chamada não feita. */
   marks(wardId: WardId, dates: string[]): Promise<Record<string, Marks>>;
   saveMarks(wardId: WardId, date: string, marks: Marks): Promise<void>;

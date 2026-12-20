@@ -48,8 +48,8 @@ export default function SettingsPage() {
           <button className="card flex w-full items-center gap-3 p-4 text-left" onClick={() => navigate("membros", user.wardId ? { ala: user.wardId, editar: "1" } : {})}>
             <Users className="h-6 w-6 text-petrol-600" />
             <span className="flex-1">
-              <span className="block font-semibold text-navy-700">{user.wardId ? "Lista de membros" : "Enviar lista de membros"}</span>
-              <span className="block text-sm text-slate-500">{user.wardId ? "Incluir ou tirar nomes da ala" : "Lista inicial de nomes de cada ala"}</span>
+              <span className="block font-semibold text-navy-700">{user.wardId ? "Lista de membros" : "Listas de membros"}</span>
+              <span className="block text-sm text-slate-500">{user.wardId ? "Incluir ou tirar nomes da ala" : "Enviar ou apagar a lista de cada ala"}</span>
             </span>
           </button>
         )}

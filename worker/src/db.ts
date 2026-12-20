@@ -195,15 +195,29 @@ export class NamesRepo {
     await this.db
       .prepare(
         `INSERT INTO members (id, ward_id, name, created_at, created_by)
-         SELECT lower(hex(randomblob(16))), ?, j.value, ?, ? FROM json_each(?) j`,
+         SELECT lower(hex(randomblob(16))), ?, v, ?, ? FROM (SELECT DISTINCT j.value AS v FROM json_each(?) j)
+         WHERE NOT EXISTS (SELECT 1 FROM members m WHERE m.ward_id = ? AND lower(m.name) = lower(v))`,
       )
-      .bind(wardId, ts, by, JSON.stringify(names))
+      .bind(wardId, ts, by, JSON.stringify(names), wardId)
       .run();
     const { results } = await this.db.prepare("SELECT id, name FROM members WHERE ward_id = ? AND created_at = ? AND created_by = ?").bind(wardId, ts, by).all<{ id: string; name: string }>();
     return results;
   }
   async renameMember(id: string, name: string) {
     await this.db.prepare("UPDATE members SET name = ? WHERE id = ?").bind(name, id).run();
+  }
+  /** Quantidade de nomes por ala (sem revelar os nomes). */
+  async memberCounts(): Promise<Record<string, number>> {
+    const { results } = await this.db.prepare("SELECT ward_id, COUNT(*) AS n FROM members GROUP BY ward_id").all<{ ward_id: string; n: number }>();
+    return Object.fromEntries(results.map((r) => [r.ward_id, Number(r.n)]));
+  }
+  /** Apaga todos os nomes (e chamadas por nome) de uma ala. */
+  async clearWard(wardId: WardId): Promise<number> {
+    const [, r] = await this.db.batch([
+      this.db.prepare("DELETE FROM attendance_marks WHERE ward_id = ?").bind(wardId),
+      this.db.prepare("DELETE FROM members WHERE ward_id = ?").bind(wardId),
+    ]);
+    return r.meta.changes ?? 0;
   }
   async removeMember(id: string) {
     await this.db.batch([
