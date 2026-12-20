@@ -5,7 +5,7 @@ import { canSeeNames, canWrite } from "../../shared/permissions";
 import { regularityFromCounts } from "../../shared/regularity";
 import type { Marks, WardId } from "../../shared/types";
 import { WARDS, wardName } from "../../shared/wards";
-import { Card, InfoBox } from "../components/ui";
+import { InfoBox } from "../components/ui";
 import { DuplicateError } from "../data/source";
 import { useApp } from "../data/store";
 import { useNames } from "../data/useNames";
@@ -33,6 +33,7 @@ export default function ChamadaPage({ params, embedded = false }: { params: URLS
   const [busy, setBusy] = useState(false);
   const [marks, setMarks] = useState<Marks>({});
   const [dirty, setDirty] = useState(false);
+  const [saved, setSaved] = useState(false);
   const dates = useMemo(() => [date], [date]);
   const recent = useMemo(() => [0, 1, 2, 3].map((i) => addDays(lastSunday(today), -7 * i)), [today]);
   const { members, sheets, loading, error } = useNames(wardId, dates);
@@ -48,6 +49,7 @@ export default function ChamadaPage({ params, embedded = false }: { params: URLS
     }
     setMarks(draft ?? sheets[date] ?? {});
     setDirty(!!draft);
+    setSaved(false);
   }, [wardId, date, sheets, loading]);
 
   const counts = useMemo(() => {
@@ -95,6 +97,8 @@ export default function ChamadaPage({ params, embedded = false }: { params: URLS
     .filter((x) => !q || normalize(x.name).includes(q))
     .filter((x) => filter === "todos" || (filter === "pendentes" ? x.s === undefined : x.s === filter));
 
+  const isSaved = !dirty && (saved || !!sheets[date]);
+
   const finish = async () => {
     if (!source) return;
     setBusy(true);
@@ -102,6 +106,7 @@ export default function ChamadaPage({ params, embedded = false }: { params: URLS
       await source.saveMarks(wardId, date, marks);
       localStorage.removeItem(draftKey(wardId, date));
       setDirty(false);
+      setSaved(true);
       const existing = snapshot.meetings.find((m) => m.wardId === wardId && m.date === date);
       const input = { wardId, date, attendance: counts.p, baptisms: existing?.baptisms ?? 0, notes: existing?.notes ?? "" };
       const reason = "Atualizado pela chamada por nome";
@@ -212,7 +217,6 @@ export default function ChamadaPage({ params, embedded = false }: { params: URLS
           </div>
 
           <div className={embedded ? "pt-2" : "px-4 pt-2"}>
-            <p className="mb-2 text-xs text-slate-400">Toque no nome para marcar. Toque de novo para mudar.{dirty ? " · Não salvo ainda" : ""}</p>
             {list.length === 0 && <InfoBox>Nenhum nome encontrado.</InfoBox>}
             <ul>
               {list.map((x) => {
@@ -233,29 +237,28 @@ export default function ChamadaPage({ params, embedded = false }: { params: URLS
                         {x.s === "P" ? <Check className="h-5 w-5" strokeWidth={3} /> : x.s === "A" ? <X className="h-5 w-5" strokeWidth={3} /> : <Circle className="h-4 w-4" />}
                       </span>
                       <span className={`flex-1 text-base font-medium ${x.s === undefined ? "text-slate-500" : "text-slate-800"}`}>{x.name}</span>
-                      <span className={`text-xs font-semibold ${x.s === "P" ? "text-emerald-700" : x.s === "A" ? "text-red-700" : "text-slate-400"}`}>
-                        {x.s === "P" ? "Presente" : x.s === "A" ? "Ausente" : "Pendente"}
-                      </span>
                     </button>
                   </li>
                 );
               })}
             </ul>
 
-            <Card className="mt-4">
-              <div className="space-y-2">
-                <button className="btn-primary w-full py-4 text-lg" disabled={busy} onClick={finish}>
-                  <Check className="h-6 w-6" /> Concluir e lançar {counts.p} presentes
-                </button>
-                {counts.pend > 0 && (
-                  <button className="btn-secondary w-full" onClick={markRestAbsent}>Marcar os {counts.pend} pendentes como ausentes</button>
-                )}
-                <div className="grid grid-cols-2 gap-2">
-                  <button className="btn-ghost" onClick={() => navigate("membros", { ala: wardId, data: date })}>Quem faltou</button>
-                  <button className="btn-ghost" onClick={() => update({})}>Limpar</button>
-                </div>
+            <div className="mt-4 space-y-2 pb-20">
+              {counts.pend > 0 && (
+                <button className="btn-secondary w-full" onClick={markRestAbsent}>Marcar os {counts.pend} pendentes como ausentes</button>
+              )}
+              <div className="grid grid-cols-2 gap-2">
+                <button className="btn-ghost" onClick={() => navigate("membros", { ala: wardId, data: date })}>Quem faltou</button>
+                <button className="btn-ghost" onClick={() => update({})}>Limpar</button>
               </div>
-            </Card>
+            </div>
+          </div>
+
+          {/* Sempre à mão, mesmo com a lista longa. */}
+          <div className="fixed inset-x-0 bottom-[5.5rem] z-30 mx-auto max-w-3xl px-4">
+            <button className={`flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-base font-semibold shadow-lg ${isSaved ? "border border-emerald-200 bg-white text-emerald-700" : "bg-petrol-600 text-white active:bg-petrol-700"}`} disabled={busy || isSaved} onClick={finish}>
+              <Check className="h-5 w-5" /> {isSaved ? `Salvo · ${counts.p} presentes` : `Salvar · ${counts.p} presentes`}
+            </button>
           </div>
         </>
       )}

@@ -23,3 +23,18 @@ describe("lista de membros", () => {
     expect([rows[2].present, rows[2].marked]).toEqual([1, 2]);
   });
 });
+
+import { peopleByAttendance } from "../src/lib/members";
+
+describe("peopleByAttendance", () => {
+  const members = [{ id: "a", name: "Ana" }, { id: "b", name: "Bruno" }, { id: "c", name: "Carla" }];
+  it("separa quem veio sempre, quem faz rodízio e quem não veio, só nos domingos com chamada", () => {
+    const sheets = { "2026-12-06": { a: "P", b: "P", c: "A" }, "2026-12-13": { a: "P", b: "A" } } as const;
+    const r = peopleByAttendance(members, sheets, ["2026-12-06", "2026-12-13", "2026-12-20"])!;
+    expect(r.sundays).toEqual(["2026-12-06", "2026-12-13"]);
+    expect(r.people.map((p) => [p.name, p.group, p.present])).toEqual([["Ana", "sempre", 2], ["Bruno", "rodizio", 1], ["Carla", "nenhum", 0]]);
+  });
+  it("sem chamada no período: não apurado", () => {
+    expect(peopleByAttendance(members, {}, ["2026-12-06"])).toBeNull();
+  });
+});

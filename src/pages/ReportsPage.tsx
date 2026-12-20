@@ -1,5 +1,7 @@
 import { FileDown, FileSpreadsheet, TrendingDown, TrendingUp, MoveRight } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
+import { canSeeNames } from "../../shared/permissions";
+import PeopleReport from "./PeopleReport";
 import {
   addMonths, formatDateBR, formatDayMonth, formatMonth, formatMonthShort, monthEnd, monthOf, monthsBetween, sundaysInMonth,
 } from "../../shared/dates";
@@ -40,6 +42,25 @@ function presetRange(p: Preset, today: string, custom: { from: string; to: strin
 }
 
 export default function ReportsPage() {
+  const { user, wards: visible } = useApp();
+  const hasNames = !!user && visible.some((w) => canSeeNames(user, w));
+  const [tab, setTab] = useState<"pessoas" | "numeros">(hasNames ? "pessoas" : "numeros");
+  if (!hasNames) return <NumbersReport />;
+  return (
+    <NumbersReport
+      tab={tab}
+      tabs={
+        <div className="grid grid-cols-2 gap-2 rounded-2xl bg-slate-100 p-1">
+          {([["pessoas", "Pessoas"], ["numeros", "Números"]] as const).map(([k, label]) => (
+            <button key={k} className={`rounded-xl py-2.5 text-sm font-semibold ${tab === k ? "bg-white text-petrol-700 shadow" : "text-slate-600"}`} onClick={() => setTab(k)}>{label}</button>
+          ))}
+        </div>
+      }
+    />
+  );
+}
+
+function NumbersReport({ tab = "numeros", tabs }: { tab?: "pessoas" | "numeros"; tabs?: ReactNode }) {
   const { snapshot, today, scope, mode, setScope, wards: allWards } = useApp();
   const wards = useScopeWards();
   const [preset, setPreset] = useState<Preset>("mes-anterior");
@@ -171,15 +192,22 @@ export default function ReportsPage() {
     <div>
       <PageHeader
         title="Relatórios"
-        subtitle={periodLabel.replace(/^./, (c) => c.toUpperCase())}
-        right={
+        subtitle={tab === "pessoas" ? undefined : periodLabel.replace(/^./, (c) => c.toUpperCase())}
+        right={tab === "pessoas" ? undefined :
           <div className="no-print flex gap-1">
             <button className="rounded-full p-2.5 text-petrol-700 hover:bg-petrol-50" onClick={exportPdf} aria-label="Baixar PDF" title="Baixar PDF"><FileDown className="h-6 w-6" /></button>
             <button className="rounded-full p-2.5 text-petrol-700 hover:bg-petrol-50" onClick={exportCsv} aria-label="Baixar CSV" title="Baixar CSV"><FileSpreadsheet className="h-6 w-6" /></button>
           </div>
         }
       />
+      {tab === "pessoas" ? (
+        <div className="space-y-4 px-5">
+          {tabs}
+          <PeopleReport />
+        </div>
+      ) : (
       <div className="space-y-5 px-5">
+        {tabs}
         <ScopeSelect />
         <div className="no-print -mx-5 overflow-x-auto px-5">
           <div className="flex gap-2">
@@ -328,6 +356,7 @@ export default function ReportsPage() {
           </Details>
         </section>
       </div>
+      )}
     </div>
   );
 }

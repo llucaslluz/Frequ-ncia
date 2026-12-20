@@ -38,3 +38,31 @@ export function memberRows(members: Member[], sheets: Record<string, Marks>, sun
     };
   });
 }
+
+export type PeopleGroup = "sempre" | "rodizio" | "nenhum";
+
+export interface PersonMonth {
+  id: string;
+  name: string;
+  /** Um item por domingo COM chamada no período: true = presente. */
+  history: boolean[];
+  present: number;
+  group: PeopleGroup;
+}
+
+/**
+ * Agrupa os membros pelo que foi marcado nas chamadas do período:
+ * "sempre" = presente em todos os domingos com chamada; "rodizio" = em parte deles; "nenhum" = em nenhum.
+ * Só considera domingos em que a chamada foi feita. Sem chamada no período, devolve null (não apurado).
+ */
+export function peopleByAttendance(members: Member[], sheets: Record<string, Marks>, sundays: string[]): { sundays: string[]; people: PersonMonth[] } | null {
+  const done = sundays.filter((d) => sheets[d]);
+  if (done.length === 0) return null;
+  const people = members.map(({ id, name }) => {
+    const history = done.map((d) => sheets[d][id] === "P");
+    const present = history.filter(Boolean).length;
+    const group: PeopleGroup = present === done.length ? "sempre" : present === 0 ? "nenhum" : "rodizio";
+    return { id, name, history, present, group };
+  });
+  return { sundays: done, people };
+}

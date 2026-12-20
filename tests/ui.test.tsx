@@ -73,7 +73,11 @@ describe("telas", () => {
   it("relatórios mostram 'Não apurado' quando faltam dados", async () => {
     renderAt("#/relatorios");
     await screen.findByRole("heading", { name: "Relatórios" });
-    await userEvent.setup().click(screen.getByRole("button", { name: "Este mês" }));
+    const user = userEvent.setup();
+    // Quem vê nomes abre na aba Pessoas, com os três grupos.
+    expect(await screen.findByRole("button", { name: /Rodízio/ })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Números" }));
+    await user.click(screen.getByRole("button", { name: "Este mês" }));
     await waitFor(() => expect(screen.getAllByText("Não apurado").length).toBeGreaterThan(0));
   });
 });
