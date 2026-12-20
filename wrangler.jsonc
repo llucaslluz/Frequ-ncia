@@ -24,8 +24,8 @@
   "vars": {
     "ENVIRONMENT": "production",
     // Ex.: "estacapirituba.cloudflareaccess.com"
-    "ACCESS_TEAM_DOMAIN": "",
-    // Application Audience (AUD) Tag do aplicativo no Cloudflare Access
+    "ACCESS_TEAM_DOMAIN": "misty-rice-2ce4.cloudflareaccess.com",
+    // Application Audience (AUD) Tag do aplicativo no Cloudflare Access (opcional, recomendado)
     "ACCESS_AUD": "",
     "BACKUP_RECOVERY_DAYS": "7",
     // E-mail que vira administrador automaticamente no primeiro acesso

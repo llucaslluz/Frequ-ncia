@@ -17,7 +17,7 @@ export class AuthError extends Error {
  */
 export async function authenticatedEmail(request: Request, env: Env): Promise<string> {
   if (env.ENVIRONMENT === "development" && env.DEV_USER_EMAIL) return env.DEV_USER_EMAIL.toLowerCase();
-  if (!env.ACCESS_TEAM_DOMAIN || !env.ACCESS_AUD) throw new AuthError(403, "Servidor sem configuração do Cloudflare Access.");
+  if (!env.ACCESS_TEAM_DOMAIN) throw new AuthError(403, "Servidor sem configuração do Cloudflare Access.");
   const token = request.headers.get("Cf-Access-Jwt-Assertion");
   if (!token) throw new AuthError(401, "Acesso não autenticado.");
   const issuer = `https://${env.ACCESS_TEAM_DOMAIN.replace(/^https?:\/\//, "")}`;
@@ -27,7 +27,8 @@ export async function authenticatedEmail(request: Request, env: Env): Promise<st
     jwksCache.set(issuer, jwks);
   }
   try {
-    const { payload } = await jwtVerify(token, jwks, { issuer, audience: env.ACCESS_AUD });
+    // O AUD é opcional: sem ele, aceita qualquer aplicativo da MESMA equipe do Access (o emissor continua conferido).
+    const { payload } = await jwtVerify(token, jwks, env.ACCESS_AUD ? { issuer, audience: env.ACCESS_AUD } : { issuer });
     const email = typeof payload.email === "string" ? payload.email.toLowerCase() : "";
     if (!email) throw new Error("sem e-mail");
     return email;
