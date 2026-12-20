@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "frequencia",
+  "name": "frequ-ncia",
   "main": "worker/src/index.ts",
   // O deploy (inclusive pelo GitHub, no Cloudflare Workers Builds) gera o app antes de publicar.
   "build": { "command": "npx vite build" },
