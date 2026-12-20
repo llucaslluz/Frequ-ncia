@@ -21,6 +21,8 @@ export function normalize(s: string): string {
 
 const draftKey = (w: string, d: string) => `freq:rascunho:${w}|${d}`;
 
+const FREQUENT_WEEKS = 8;
+
 export default function ChamadaPage({ params, embedded = false }: { params: URLSearchParams; embedded?: boolean }) {
   const { mode, user, today, snapshot, saveMeeting, saveRegularity, toast, wards, source } = useApp();
   const nameWards = user ? wards.filter((w) => canSeeNames(user, w) && canWrite(user, w)) : [];
@@ -34,7 +36,8 @@ export default function ChamadaPage({ params, embedded = false }: { params: URLS
   const [marks, setMarks] = useState<Marks>({});
   const [dirty, setDirty] = useState(false);
   const [saved, setSaved] = useState(false);
-  const dates = useMemo(() => [date], [date]);
+  // Carrega também os 8 domingos anteriores, para pôr no começo quem costuma vir.
+  const dates = useMemo(() => [date, ...Array.from({ length: FREQUENT_WEEKS }, (_, i) => addDays(date, -7 * (i + 1)))], [date]);
   const recent = useMemo(() => [0, 1, 2, 3].map((i) => addDays(lastSunday(today), -7 * i)), [today]);
   const { members, sheets, loading, error } = useNames(wardId, dates);
 
@@ -92,8 +95,15 @@ export default function ChamadaPage({ params, embedded = false }: { params: URLS
   };
 
   const q = normalize(query.trim());
+  const frequent = useMemo(() => {
+    const ids = new Set<string>();
+    for (const d of dates.slice(1)) for (const [id, v] of Object.entries(sheets[d] ?? {})) if (v === "P") ids.add(id);
+    return ids;
+  }, [dates, sheets]);
+  const grouped = frequent.size > 0;
   const list = members
-    .map((m) => ({ ...m, s: marks[m.id] as Status }))
+    .map((m) => ({ ...m, s: marks[m.id] as Status, freq: frequent.has(m.id) }))
+    .sort((a, b) => Number(b.freq) - Number(a.freq) || a.name.localeCompare(b.name, "pt-BR"))
     .filter((x) => !q || normalize(x.name).includes(q))
     .filter((x) => filter === "todos" || (filter === "pendentes" ? x.s === undefined : x.s === filter));
 
@@ -140,6 +150,7 @@ export default function ChamadaPage({ params, embedded = false }: { params: URLS
   };
 
   let lastLetter = "";
+  let lastFreq: boolean | null = null;
 
   return (
     <div>
@@ -221,10 +232,14 @@ export default function ChamadaPage({ params, embedded = false }: { params: URLS
             <ul>
               {list.map((x) => {
                 const letter = normalize(x.name[0]).toUpperCase();
-                const header = !q && filter === "todos" && letter !== lastLetter ? letter : null;
+                const section = grouped && !q && x.freq !== lastFreq ? (x.freq ? "Costumam vir" : "Demais membros") : null;
+                if (section) lastLetter = "";
+                lastFreq = x.freq;
+                const header = !q && filter === "todos" && !(grouped && x.freq) && letter !== lastLetter ? letter : null;
                 lastLetter = letter;
                 return (
                   <li key={x.id}>
+                    {section && <div className="mb-2 mt-4 border-b border-slate-200 pb-1 text-sm font-bold text-navy-700">{section}</div>}
                     {header && <div className="mb-1 mt-3 text-xs font-bold text-petrol-700">{header}</div>}
                     <button
                       onClick={() => cycle(x.id)}
