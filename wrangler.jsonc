@@ -29,7 +29,7 @@
     "ACCESS_AUD": "",
     "BACKUP_RECOVERY_DAYS": "7",
     // E-mail que vira administrador automaticamente no primeiro acesso
-    "ADMIN_EMAIL": ""
+    "ADMIN_EMAIL": "llucaslluz@gmail.com"
   },
   "observability": { "enabled": true }
 }
