@@ -39,16 +39,16 @@ export function isStakeLevel(user: User): boolean {
 }
 
 /**
- * Nomes e presença por nome: somente bispado e secretaria da PRÓPRIA ala
- * (decisão de 20/12/2026). Administrador e presidência da estaca veem apenas números.
+ * Nomes e presença por nome: bispado e secretaria da PRÓPRIA ala e o administrador (todas as alas).
+ * Decisões do Lucas em 20/12/2026. A presidência da estaca vê apenas números.
  */
 export function canSeeNames(user: User, wardId: WardId): boolean {
+  if (user.role === "admin") return true;
   return (user.role === "bishopric" || user.role === "clerk") && user.wardId === wardId;
 }
 
 /**
- * Incluir nomes na lista da ala: o bispado e a secretaria da própria ala e também o
- * administrador (para importar a lista inicial). O administrador inclui, mas não consulta a lista.
+ * Incluir nomes na lista da ala: quem pode ver os nomes dela.
  */
 export function canAddNames(user: User, wardId: WardId): boolean {
   return user.role === "admin" || canSeeNames(user, wardId);

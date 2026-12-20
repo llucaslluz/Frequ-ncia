@@ -45,11 +45,11 @@ describe("API de nomes", () => {
     expect((await j(call(SEC, "GET", "/members?ward=jaragua"))).length).toBe(1);
   });
 
-  it("outra ala, presidência e administrador não veem os nomes", async () => {
+  it("outra ala e presidência não veem os nomes; administrador vê", async () => {
     await call(SEC, "POST", "/members", { wardId: "jaragua", names: ["Ana Souza"] });
     expect((await call("bispo.pirituba@x.com", "GET", "/members?ward=jaragua")).status).toBe(403);
     expect((await call("estaca@x.com", "GET", "/members?ward=jaragua")).status).toBe(403);
-    expect((await call("admin@x.com", "GET", "/members?ward=jaragua")).status).toBe(403);
+    expect((await call("admin@x.com", "GET", "/members?ward=jaragua")).status).toBe(200);
     expect((await call("estaca@x.com", "POST", "/members", { wardId: "jaragua", names: ["X Y"] })).status).toBe(403);
     expect((await call("bispo.pirituba@x.com", "GET", "/marks?ward=jaragua&from=2026-12-01&to=2026-12-20")).status).toBe(403);
   });
@@ -61,10 +61,10 @@ describe("API de nomes", () => {
     expect((await j(call(SEC, "GET", "/members?ward=jaragua"))).length).toBe(1);
   });
 
-  it("administrador envia a lista inicial e recebe só a quantidade", async () => {
+  it("administrador envia a lista inicial", async () => {
     const r = await call("admin@x.com", "POST", "/members", { wardId: "jaragua", names: ["Ana Souza", "Bruno Lima", "Carla Dias"] });
     expect(r.status).toBe(201);
-    expect(await j(r)).toEqual({ added: 3 });
+    expect((await j(r)).length).toBe(3);
     expect((await j(call(SEC, "GET", "/members?ward=jaragua"))).length).toBe(3);
   });
 

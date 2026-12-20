@@ -45,7 +45,7 @@ export default function SettingsPage() {
         </Card>
 
         {(user.wardId ? canSeeNames(user, user.wardId) : WARDS.some((w) => canAddNames(user, w.id))) && (
-          <button className="card flex w-full items-center gap-3 p-4 text-left" onClick={() => navigate("membros", user.wardId ? { ala: user.wardId, editar: "1" } : {})}>
+          <button className="card flex w-full items-center gap-3 p-4 text-left" onClick={() => navigate("membros", user.wardId ? { ala: user.wardId, editar: "1" } : { importar: "1" })}>
             <Users className="h-6 w-6 text-petrol-600" />
             <span className="flex-1">
               <span className="block font-semibold text-navy-700">{user.wardId ? "Lista de membros" : "Listas de membros"}</span>
@@ -120,7 +120,7 @@ export default function SettingsPage() {
 
         <Details title="Dados e privacidade">
           <ul className="space-y-2 text-sm">
-            <li className="flex gap-2"><Shield className="h-5 w-5 shrink-0 text-petrol-600" />Nomes de membros e a chamada por nome ficam visíveis só para o bispado e a secretaria da própria ala. A presidência da estaca vê apenas números.</li>
+            <li className="flex gap-2"><Shield className="h-5 w-5 shrink-0 text-petrol-600" />Nomes de membros e a chamada por nome ficam visíveis só para o bispado e a secretaria da própria ala e para o administrador. A presidência da estaca vê apenas números.</li>
             <li className="flex gap-2"><Shield className="h-5 w-5 shrink-0 text-petrol-600" />Histórico máximo de {RETENTION_YEARS} anos. Registros anteriores a {formatDateBR(retentionCutoff(today))} são excluídos automaticamente, {BACKUP_RECOVERY_DAYS} dias antes de completar {RETENTION_YEARS} anos, para que nem os backups (que guardam {BACKUP_RECOVERY_DAYS} dias) passem do prazo.</li>
             <li className="flex gap-2"><Shield className="h-5 w-5 shrink-0 text-petrol-600" />Cada ala vê apenas os próprios registros; a estaca vê todas. As permissões são conferidas no servidor.</li>
           </ul>

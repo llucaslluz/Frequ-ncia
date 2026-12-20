@@ -43,8 +43,8 @@ export default function MembersPage({ params }: { params: URLSearchParams }) {
   const [editing, setEditing] = useState(params.get("editar") === "1");
   const { members, sheets, loading, error, reload } = useNames(wardId, sundays);
 
+  if (params.get("importar") === "1" && importWards.length > 0) return <AdminImport wards={importWards} />;
   if (!wardId) {
-    if (importWards.length > 0) return <AdminImport wards={importWards} />;
     return <div className="p-5"><InfoBox>A presidência da estaca vê apenas os números. A lista de nomes fica com o bispado e a secretaria de cada ala.</InfoBox></div>;
   }
 
@@ -165,7 +165,7 @@ export default function MembersPage({ params }: { params: URLSearchParams }) {
             </button>
           </>
         )}
-        <p className="pb-2 text-center text-xs text-slate-400">{mode === "demo" ? "Nomes fictícios. " : "Só o bispado e a secretaria desta ala veem estes nomes. "}O app mostra só quem veio e quem faltou, sem presumir motivos.</p>
+        <p className="pb-2 text-center text-xs text-slate-400">{mode === "demo" ? "Nomes fictícios. " : "Só o bispado e a secretaria desta ala e o administrador veem estes nomes. "}O app mostra só quem veio e quem faltou, sem presumir motivos.</p>
       </div>
 
       <EditList open={editing} onClose={() => setEditing(false)} wardId={wardId} members={members} onChanged={reload} />
@@ -340,7 +340,7 @@ function AdminImport({ wards }: { wards: WardId[] }) {
         </button>
         <h1 className="text-2xl font-bold">Listas de membros</h1>
       </header>
-      <InfoBox>Envie a lista de nomes de cada ala. Depois de enviada, só o bispado e a secretaria da ala veem os nomes e podem incluir ou tirar pessoas. Nomes que já estão na lista são ignorados.</InfoBox>
+      <InfoBox>Envie a lista de nomes de cada ala. Depois de enviada, o bispado e a secretaria da ala veem os nomes e podem incluir ou tirar pessoas. Nomes que já estão na lista são ignorados.</InfoBox>
       <div className="-mx-5 overflow-x-auto px-5">
         <div className="flex gap-2">
           {WARDS.filter((w) => wards.includes(w.id)).map((w) => (
