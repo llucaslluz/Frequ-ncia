@@ -170,7 +170,7 @@ export async function handleApi(req: Request, env: Env, deps: Deps = {}): Promis
     if (!b || !isWardId(b.wardId) || !Array.isArray(b.names)) return err(400, "Dados inválidos.");
     if (!canAddNames(user, b.wardId)) return denyNames();
     const list = b.names.map(cleanName).filter((n) => n.length >= 2);
-    if (!list.length || list.length > 1000) return json({ errors: ["Informe de 1 a 1000 nomes (um por linha)."] }, 400);
+    if (!list.length || list.length > 3000) return json({ errors: ["Informe de 1 a 3000 nomes (um por linha)."] }, 400);
     const added = await names.addMembers(b.wardId, list, user.email);
     // O administrador importa a lista, mas não recebe os nomes de volta.
     return json(canSeeNames(user, b.wardId) ? added : { added: added.length }, 201);

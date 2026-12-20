@@ -54,14 +54,14 @@ export default function SettingsPage() {
           </button>
         )}
 
-        <Card title="Ambiente">
+        {mode === "demo" && <Card title="Ambiente">
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-2 rounded-2xl bg-slate-100 p-1">
               <button className={`rounded-xl py-2.5 text-sm font-semibold ${mode === "demo" ? "bg-white text-amber-700 shadow" : "text-slate-600"}`} onClick={() => setMode("demo")}>
                 Demonstração
               </button>
               <button
-                className={`rounded-xl py-2.5 text-sm font-semibold ${mode === "prod" ? "bg-white text-petrol-700 shadow" : "text-slate-600"} disabled:opacity-40`}
+                className={`rounded-xl py-2.5 text-sm font-semibold ${(mode as string) === "prod" ? "bg-white text-petrol-700 shadow" : "text-slate-600"} disabled:opacity-40`}
                 disabled={!prodAvailable || !!prodError}
                 onClick={() => setMode("prod")}
               >
@@ -94,7 +94,7 @@ export default function SettingsPage() {
               </>
             )}
           </div>
-        </Card>
+        </Card>}
 
         {mode === "prod" && (
           <Card title="Sincronização">

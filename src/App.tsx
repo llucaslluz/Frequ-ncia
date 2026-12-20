@@ -75,7 +75,7 @@ function StatusBar() {
 }
 
 export default function App() {
-  const { ready } = useApp();
+  const { ready, prodError, mode } = useApp();
   const { route, params } = useLocation();
 
   if (!ready) {
@@ -83,6 +83,17 @@ export default function App() {
       <div className="flex h-full flex-col items-center justify-center gap-3 text-petrol-700">
         <ChapelIcon className="h-12 w-12 animate-pulse" />
         <p className="font-semibold">Carregando Frequência…</p>
+      </div>
+    );
+  }
+
+  if (mode === "prod" && prodError) {
+    return (
+      <div className="flex min-h-full flex-col items-center justify-center gap-4 p-8 text-center">
+        <ChapelIcon className="h-14 w-14 text-petrol-700" />
+        <h1 className="text-2xl font-bold">Frequência</h1>
+        <p className="max-w-sm text-slate-600">{prodError}</p>
+        <button className="btn-primary" onClick={() => window.location.reload()}>Tentar de novo</button>
       </div>
     );
   }

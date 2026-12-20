@@ -87,8 +87,9 @@ export function AppProvider({ children, initialMode }: { children: ReactNode; in
         if (cancelled) return;
         apiRef.current = api;
         setProdAvailable(true);
+        // No app publicado, só o ambiente real: os dados fictícios ficam apenas no arquivo de demonstração.
         const saved = localStorage.getItem(MODE_KEY) as Mode | null;
-        setModeState(saved === "demo" ? "demo" : "prod");
+        setModeState(import.meta.env.DEV && saved === "demo" ? "demo" : "prod");
       } catch (e) {
         if (cancelled) return;
         const msg = (e as Error).message;
@@ -96,8 +97,13 @@ export function AppProvider({ children, initialMode }: { children: ReactNode; in
           apiRef.current = api;
           setProdAvailable(true);
           setProdError(msg);
+          setModeState("prod");
+        } else if (import.meta.env.DEV) {
+          setModeState("demo");
+        } else {
+          setProdError("Não foi possível conectar ao servidor. Verifique a internet e tente de novo.");
+          setModeState("prod");
         }
-        setModeState("demo");
       } finally {
         if (!cancelled) setReady(true);
       }
