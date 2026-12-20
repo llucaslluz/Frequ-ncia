@@ -1,6 +1,6 @@
 import { ArrowLeft, Check, Circle, Search, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { formatDateBR, isSunday, lastSunday, monthOf, sundaysInMonth } from "../../shared/dates";
+import { addDays, formatDateBR, isSunday, lastSunday, monthOf, sundaysInMonth } from "../../shared/dates";
 import { canSeeNames, canWrite } from "../../shared/permissions";
 import { regularityFromCounts } from "../../shared/regularity";
 import type { Marks, WardId } from "../../shared/types";
@@ -21,7 +21,7 @@ export function normalize(s: string): string {
 
 const draftKey = (w: string, d: string) => `freq:rascunho:${w}|${d}`;
 
-export default function ChamadaPage({ params }: { params: URLSearchParams }) {
+export default function ChamadaPage({ params, embedded = false }: { params: URLSearchParams; embedded?: boolean }) {
   const { mode, user, today, snapshot, saveMeeting, saveRegularity, toast, wards, source } = useApp();
   const nameWards = user ? wards.filter((w) => canSeeNames(user, w) && canWrite(user, w)) : [];
   const pWard = params.get("ala") as WardId | null;
@@ -34,6 +34,7 @@ export default function ChamadaPage({ params }: { params: URLSearchParams }) {
   const [marks, setMarks] = useState<Marks>({});
   const [dirty, setDirty] = useState(false);
   const dates = useMemo(() => [date], [date]);
+  const recent = useMemo(() => [0, 1, 2, 3].map((i) => addDays(lastSunday(today), -7 * i)), [today]);
   const { members, sheets, loading, error } = useNames(wardId, dates);
 
   // Começa pelo rascunho (se houver) ou pela chamada já salva.
@@ -137,37 +138,54 @@ export default function ChamadaPage({ params }: { params: URLSearchParams }) {
 
   return (
     <div>
-      <header className="flex items-center gap-2 px-4 pt-4">
-        <button className="rounded-full p-2 hover:bg-slate-100" onClick={() => navigate("registrar", { ala: wardId, data: date })} aria-label="Voltar">
-          <ArrowLeft className="h-6 w-6 text-navy-700" />
-        </button>
-        <div>
-          <h1 className="text-2xl font-bold">Chamada por nome</h1>
-          <p className="text-sm text-slate-500">{wardName(wardId)} · {formatDateBR(date)}{mode === "demo" ? " · nomes fictícios" : ""}</p>
-        </div>
-      </header>
+      {!embedded && (
+        <header className="flex items-center gap-2 px-4 pt-4">
+          <button className="rounded-full p-2 hover:bg-slate-100" onClick={() => navigate("registrar", { ala: wardId, data: date })} aria-label="Voltar">
+            <ArrowLeft className="h-6 w-6 text-navy-700" />
+          </button>
+          <div>
+            <h1 className="text-2xl font-bold">Chamada por nome</h1>
+            <p className="text-sm text-slate-500">{wardName(wardId)} · {formatDateBR(date)}{mode === "demo" ? " · nomes fictícios" : ""}</p>
+          </div>
+        </header>
+      )}
 
-      <div className="space-y-3 px-4 pt-3">
+      <div className={`space-y-3 ${embedded ? "" : "px-4 pt-3"}`}>
         {nameWards.length > 1 && (
-          <div className="flex flex-wrap gap-2">
-            {WARDS.filter((w) => nameWards.includes(w.id)).map((w) => (
-              <button key={w.id} className={wardId === w.id ? "chip-on" : "chip-off"} onClick={() => setWardId(w.id)}>{w.name}</button>
-            ))}
+          <div className="-mx-5 overflow-x-auto px-5">
+            <div className="flex gap-2">
+              {WARDS.filter((w) => nameWards.includes(w.id)).map((w) => (
+                <button key={w.id} className={wardId === w.id ? "chip-on" : "chip-off"} onClick={() => setWardId(w.id)}>{w.name}</button>
+              ))}
+            </div>
           </div>
         )}
-        <input
-          type="date"
-          className="input"
-          aria-label="Domingo da chamada"
-          value={date}
-          max={today}
-          onChange={(e) => e.target.value && setDate(isSunday(e.target.value) ? e.target.value : lastSunday(e.target.value))}
-        />
+        <div className="-mx-5 overflow-x-auto px-5">
+          <div className="flex items-center gap-2">
+            {recent.map((d) => (
+              <button key={d} className={date === d ? "chip-on" : "chip-off"} onClick={() => setDate(d)}>
+                {d === today ? "Hoje" : formatDateBR(d).slice(0, 5)}
+              </button>
+            ))}
+            {!recent.includes(date) && <span className="chip-on">{formatDateBR(date).slice(0, 5)}</span>}
+            <label className="chip-off relative cursor-pointer whitespace-nowrap">
+              Outra data
+              <input
+                type="date"
+                className="absolute inset-0 opacity-0"
+                aria-label="Domingo da chamada"
+                value={date}
+                max={today}
+                onChange={(e) => e.target.value && setDate(isSunday(e.target.value) ? e.target.value : lastSunday(e.target.value))}
+              />
+            </label>
+          </div>
+        </div>
       </div>
 
-      {error && <div className="px-4 pt-3"><InfoBox tone="error">{error}</InfoBox></div>}
+      {error && <div className={embedded ? "pt-3" : "px-4 pt-3"}><InfoBox tone="error">{error}</InfoBox></div>}
       {!loading && members.length === 0 && !error && (
-        <div className="px-4 pt-3">
+        <div className={embedded ? "pt-3" : "px-4 pt-3"}>
           <InfoBox>A lista de membros desta ala está vazia. Cadastre os nomes em “Quem faltou” → Editar lista.</InfoBox>
           <button className="btn-secondary mt-3 w-full" onClick={() => navigate("membros", { ala: wardId, editar: "1" })}>Cadastrar nomes</button>
         </div>
@@ -175,7 +193,7 @@ export default function ChamadaPage({ params }: { params: URLSearchParams }) {
 
       {members.length > 0 && (
         <>
-          <div className="sticky top-0 z-30 mt-3 space-y-2 border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur">
+          <div className={`sticky top-0 z-30 mt-3 space-y-2 border-b border-slate-200 bg-white/95 py-3 backdrop-blur ${embedded ? "-mx-5 px-5" : "px-4"}`}>
             <div className="grid grid-cols-4 gap-2 text-center" aria-live="polite">
               <Counter label="Presentes" value={counts.p} cls="bg-emerald-50 text-emerald-700 border-emerald-200" on={filter === "P"} onClick={() => setFilter(filter === "P" ? "todos" : "P")} />
               <Counter label="Ausentes" value={counts.a} cls="bg-red-50 text-red-700 border-red-200" on={filter === "A"} onClick={() => setFilter(filter === "A" ? "todos" : "A")} />
@@ -193,7 +211,7 @@ export default function ChamadaPage({ params }: { params: URLSearchParams }) {
             </div>
           </div>
 
-          <div className="px-4 pt-2">
+          <div className={embedded ? "pt-2" : "px-4 pt-2"}>
             <p className="mb-2 text-xs text-slate-400">Toque no nome para marcar. Toque de novo para mudar.{dirty ? " · Não salvo ainda" : ""}</p>
             {list.length === 0 && <InfoBox>Nenhum nome encontrado.</InfoBox>}
             <ul>
@@ -229,11 +247,13 @@ export default function ChamadaPage({ params }: { params: URLSearchParams }) {
                 <button className="btn-primary w-full py-4 text-lg" disabled={busy} onClick={finish}>
                   <Check className="h-6 w-6" /> Concluir e lançar {counts.p} presentes
                 </button>
+                {counts.pend > 0 && (
+                  <button className="btn-secondary w-full" onClick={markRestAbsent}>Marcar os {counts.pend} pendentes como ausentes</button>
+                )}
                 <div className="grid grid-cols-2 gap-2">
-                  <button className="btn-secondary" onClick={markRestAbsent} disabled={counts.pend === 0}>Pendentes → ausentes</button>
-                  <button className="btn-secondary" onClick={() => navigate("membros", { ala: wardId, data: date })}>Ver quem faltou</button>
+                  <button className="btn-ghost" onClick={() => navigate("membros", { ala: wardId, data: date })}>Quem faltou</button>
+                  <button className="btn-ghost" onClick={() => update({})}>Limpar</button>
                 </div>
-                <button className="btn-ghost w-full" onClick={() => update({})}>Limpar chamada</button>
               </div>
             </Card>
           </div>

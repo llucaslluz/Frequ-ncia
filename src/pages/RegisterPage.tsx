@@ -1,4 +1,4 @@
-import { CheckCircle2, ListChecks, Save, Users } from "lucide-react";
+import { CheckCircle2, Save } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { addDays, addMonths, formatDateBR, formatMonth, isSunday, lastSunday, monthEnd, monthOf, sundaysInMonth } from "../../shared/dates";
 import { canSeeNames, canWrite } from "../../shared/permissions";
@@ -8,25 +8,31 @@ import { CorrectionModal } from "../components/CorrectionModal";
 import { fmt, InfoBox, NumberStepper, PageHeader } from "../components/ui";
 import { useApp } from "../data/store";
 import { DuplicateError, ValidationError } from "../data/source";
-import { navigate } from "../router";
+import ChamadaPage from "./ChamadaPage";
 import { summarizePeriod } from "../../shared/metrics";
 import { retentionCutoff } from "../../shared/retention";
 
+type How = "nome" | "total" | "regularidade";
+
 export default function RegisterPage({ params }: { params: URLSearchParams }) {
-  const [tab, setTab] = useState<"domingo" | "regularidade">(params.get("aba") === "regularidade" ? "regularidade" : "domingo");
+  const { user, wards } = useApp();
+  // Quem vê os nomes registra pela chamada por nome (a regularidade do mês é calculada sozinha).
+  const byName = !!user && wards.some((w) => canSeeNames(user, w) && canWrite(user, w));
+  const initial: How = params.get("aba") === "regularidade" ? "regularidade" : params.get("modo") === "total" || !byName ? "total" : "nome";
+  const [how, setHow] = useState<How>(initial);
+  const tabs: [How, string][] = byName ? [["nome", "Por nome"], ["total", "Só o total"]] : [["total", "Domingo"], ["regularidade", "Regularidade do mês"]];
   return (
     <div>
       <PageHeader title="Registrar" />
       <div className="space-y-4 px-5">
         <div className="grid grid-cols-2 gap-2 rounded-2xl bg-slate-100 p-1">
-          <button className={`rounded-xl py-2.5 text-sm font-semibold ${tab === "domingo" ? "bg-white text-petrol-700 shadow" : "text-slate-600"}`} onClick={() => setTab("domingo")}>
-            Domingo
-          </button>
-          <button className={`rounded-xl py-2.5 text-sm font-semibold ${tab === "regularidade" ? "bg-white text-petrol-700 shadow" : "text-slate-600"}`} onClick={() => setTab("regularidade")}>
-            Regularidade do mês
-          </button>
+          {tabs.map(([k, label]) => (
+            <button key={k} className={`rounded-xl py-2.5 text-sm font-semibold ${how === k ? "bg-white text-petrol-700 shadow" : "text-slate-600"}`} onClick={() => setHow(k)}>
+              {label}
+            </button>
+          ))}
         </div>
-        {tab === "domingo" ? <SundayForm params={params} /> : <RegularityForm />}
+        {how === "nome" ? <ChamadaPage params={params} embedded /> : how === "total" ? <SundayForm params={params} /> : <RegularityForm />}
       </div>
     </div>
   );
@@ -52,7 +58,7 @@ function WardPicker({ value, onChange, options }: { value: WardId; onChange(w: W
 }
 
 function SundayForm({ params }: { params: URLSearchParams }) {
-  const { snapshot, today, saveMeeting, toast, user, scope } = useApp();
+  const { snapshot, today, saveMeeting, toast, scope } = useApp();
   const writable = useWritableWards();
   const initialWard = (params.get("ala") as WardId) || (scope !== "estaca" ? scope : writable[0]);
   const [wardId, setWardId] = useState<WardId>(writable.includes(initialWard) ? initialWard : writable[0]);
@@ -175,16 +181,6 @@ function SundayForm({ params }: { params: URLSearchParams }) {
         </div>
       </section>
 
-      {!!user && !!wardId && canSeeNames(user, wardId) && (
-        <div className="grid grid-cols-2 gap-2">
-          <button className="btn-secondary px-3 text-sm" onClick={() => navigate("chamada", { ala: wardId, data: date })}>
-            <ListChecks className="h-5 w-5" /> Chamada por nome
-          </button>
-          <button className="btn-secondary px-3 text-sm" onClick={() => navigate("membros", { ala: wardId, data: date })}>
-            <Users className="h-5 w-5" /> Quem faltou
-          </button>
-        </div>
-      )}
       <CorrectionModal record={editing} onClose={() => setEditing(null)} />
     </>
   );

@@ -65,7 +65,7 @@ describe("telas", () => {
   });
 
   it("registrar: impede lançar duas vezes o mesmo domingo", async () => {
-    renderAt("#/registrar?ala=jaragua&data=2026-12-13");
+    renderAt("#/registrar?ala=jaragua&data=2026-12-13&modo=total");
     expect(await screen.findByText("Já lançado")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Corrigir" })).toBeInTheDocument();
   });
