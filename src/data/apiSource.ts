@@ -1,0 +1,269 @@
+// Ambiente de PRODUÇÃO: conversa com o Cloudflare Worker (/api).
+// Funciona offline: leituras usam a última cópia guardada e gravações entram numa
+// fila ("outbox") enviada automaticamente quando a conexão volta.
+
+import type { AuditEntry, MeetingInput, MeetingRecord, Member, Marks, RegularitySummary, User, WardId } from "../../shared/types";
+import { ConflictError, DuplicateError, PermissionError, ValidationError, type DataSource, type Snapshot } from "./source";
+
+const CACHE_KEY = "freq:prod:cache";
+const OUTBOX_KEY = "freq:prod:outbox";
+const ME_KEY = "freq:prod:me";
+
+type OutboxItem =
+  | { kind: "meeting"; input: MeetingInput; expectedVersion?: number; reason?: string; queuedAt: string }
+  | { kind: "delete"; id: string; reason: string; queuedAt: string }
+  | { kind: "regularity"; body: Omit<RegularitySummary, "updatedAt" | "updatedBy">; queuedAt: string }
+  | { kind: "marks"; wardId: WardId; date: string; marks: Marks; queuedAt: string };
+
+class NetworkError extends Error {}
+
+export class ApiSource implements DataSource {
+  mode = "prod" as const;
+  constructor(private base = "/api", private storage: Storage = localStorage) {}
+
+  private async req<T>(path: string, init: RequestInit = {}): Promise<T> {
+    let res: Response;
+    try {
+      res = await fetch(this.base + path, {
+        ...init,
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "X-Requested-With": "frequencia", ...(init.headers ?? {}) },
+      });
+    } catch {
+      throw new NetworkError("Sem conexão com o servidor.");
+    }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const body: any = res.headers.get("content-type")?.includes("json") ? await res.json() : null;
+    if (res.ok) return body as T;
+    if (res.status === 409 && body?.existing) throw new DuplicateError(body.existing);
+    if (res.status === 409) throw new ConflictError();
+    if (res.status === 401 || res.status === 403) throw new PermissionError(body?.error);
+    if (res.status === 400) throw new ValidationError(body?.errors ?? [body?.error ?? "Dados inválidos."]);
+    if (res.status >= 500 || res.status === 0) throw new NetworkError("Servidor indisponível.");
+    throw new Error(body?.error ?? `Erro ${res.status}`);
+  }
+
+  private outbox(): OutboxItem[] {
+    try {
+      return JSON.parse(this.storage.getItem(OUTBOX_KEY) ?? "[]");
+    } catch {
+      return [];
+    }
+  }
+  private setOutbox(items: OutboxItem[]) {
+    this.storage.setItem(OUTBOX_KEY, JSON.stringify(items));
+  }
+  private cache(): Snapshot | null {
+    try {
+      return JSON.parse(this.storage.getItem(CACHE_KEY) ?? "null");
+    } catch {
+      return null;
+    }
+  }
+
+  async me(): Promise<User> {
+    try {
+      const u = await this.req<User>("/me");
+      this.storage.setItem(ME_KEY, JSON.stringify(u));
+      return u;
+    } catch (e) {
+      const cached = this.storage.getItem(ME_KEY);
+      if (e instanceof NetworkError && cached) return JSON.parse(cached);
+      throw e;
+    }
+  }
+
+  /** Aplica a fila pendente sobre a cópia local, para o usuário ver o que lançou offline. */
+  private overlay(s: Snapshot): Snapshot {
+    const meetings = [...s.meetings];
+    const regularity = [...s.regularity];
+    for (const item of this.outbox()) {
+      if (item.kind === "meeting") {
+        const i = meetings.findIndex((m) => m.wardId === item.input.wardId && m.date === item.input.date);
+        const rec: MeetingRecord = {
+          id: i >= 0 ? meetings[i].id : `pending|${item.input.wardId}|${item.input.date}`,
+          ...item.input,
+          notes: item.input.notes ?? "",
+          version: i >= 0 ? meetings[i].version : 0,
+          updatedAt: item.queuedAt,
+          updatedBy: "",
+          pending: true,
+        };
+        if (i >= 0) meetings[i] = rec;
+        else meetings.push(rec);
+      } else if (item.kind === "delete") {
+        const i = meetings.findIndex((m) => m.id === item.id);
+        if (i >= 0) meetings.splice(i, 1);
+      } else if (item.kind === "regularity") {
+        const i = regularity.findIndex((r) => r.wardId === item.body.wardId && r.month === item.body.month);
+        const rec = { ...item.body, updatedAt: item.queuedAt, updatedBy: "" };
+        if (i >= 0) regularity[i] = rec;
+        else regularity.push(rec);
+      }
+    }
+    return { meetings, regularity };
+  }
+
+  async load(): Promise<Snapshot> {
+    try {
+      const [meetings, regularity] = await Promise.all([
+        this.req<MeetingRecord[]>("/meetings"),
+        this.req<RegularitySummary[]>("/regularity"),
+      ]);
+      const snap = { meetings, regularity };
+      this.storage.setItem(CACHE_KEY, JSON.stringify(snap));
+      return this.overlay(snap);
+    } catch (e) {
+      const c = this.cache();
+      if (e instanceof NetworkError && c) return this.overlay(c);
+      throw e;
+    }
+  }
+
+  private queue(item: OutboxItem) {
+    // Mantém apenas a última alteração para a mesma ala/domingo.
+    const items = this.outbox().filter((x) =>
+      item.kind === "meeting" && x.kind === "meeting"
+        ? !(x.input.wardId === item.input.wardId && x.input.date === item.input.date)
+        : item.kind === "marks" && x.kind === "marks"
+          ? !(x.wardId === item.wardId && x.date === item.date)
+          : true,
+    );
+    items.push(item);
+    this.setOutbox(items);
+  }
+
+  async saveMeeting(input: MeetingInput, opts: { expectedVersion?: number; reason?: string } = {}) {
+    try {
+      return await this.req<MeetingRecord>("/meetings", {
+        method: "PUT",
+        body: JSON.stringify({ ...input, ...opts }),
+      });
+    } catch (e) {
+      if (!(e instanceof NetworkError)) throw e;
+      this.queue({ kind: "meeting", input, ...opts, queuedAt: new Date().toISOString() });
+      return {
+        id: `pending|${input.wardId}|${input.date}`,
+        ...input,
+        notes: input.notes ?? "",
+        version: opts.expectedVersion ?? 0,
+        updatedAt: new Date().toISOString(),
+        updatedBy: "",
+        pending: true,
+      };
+    }
+  }
+
+  async deleteMeeting(id: string, reason: string) {
+    try {
+      await this.req(`/meetings/${encodeURIComponent(id)}`, { method: "DELETE", body: JSON.stringify({ reason }) });
+    } catch (e) {
+      if (!(e instanceof NetworkError)) throw e;
+      this.queue({ kind: "delete", id, reason, queuedAt: new Date().toISOString() });
+    }
+  }
+
+  async saveRegularity(body: Omit<RegularitySummary, "updatedAt" | "updatedBy">) {
+    try {
+      return await this.req<RegularitySummary>("/regularity", { method: "PUT", body: JSON.stringify(body) });
+    } catch (e) {
+      if (!(e instanceof NetworkError)) throw e;
+      this.queue({ kind: "regularity", body, queuedAt: new Date().toISOString() });
+      return { ...body, updatedAt: new Date().toISOString(), updatedBy: "" };
+    }
+  }
+
+  async audit() {
+    return this.req<AuditEntry[]>("/audit");
+  }
+
+  pendingCount() {
+    return this.outbox().length;
+  }
+
+  /** Envia a fila. Itens recusados pelo servidor (ex.: duplicado) são descartados e contados como falha. */
+  async sync() {
+    let sent = 0;
+    let failed = 0;
+    const items = this.outbox();
+    const keep: OutboxItem[] = [];
+    for (const item of items) {
+      try {
+        if (item.kind === "meeting")
+          await this.req("/meetings", { method: "PUT", body: JSON.stringify({ ...item.input, expectedVersion: item.expectedVersion, reason: item.reason }) });
+        else if (item.kind === "delete")
+          await this.req(`/meetings/${encodeURIComponent(item.id)}`, { method: "DELETE", body: JSON.stringify({ reason: item.reason }) });
+        else if (item.kind === "regularity") await this.req("/regularity", { method: "PUT", body: JSON.stringify(item.body) });
+        else await this.req("/marks", { method: "PUT", body: JSON.stringify({ wardId: item.wardId, date: item.date, marks: item.marks }) });
+        sent++;
+      } catch (e) {
+        if (e instanceof NetworkError) keep.push(item);
+        else failed++;
+      }
+    }
+    this.setOutbox(keep);
+    return { sent, failed };
+  }
+
+  // ------------------------------------------------ Presença por nome (com cópia local para uso offline)
+  private namesKey = (wardId: WardId) => `freq:prod:members:${wardId}`;
+  private marksKey = (wardId: WardId) => `freq:prod:marks:${wardId}`;
+  private readJSON<T>(key: string, fallback: T): T {
+    try {
+      return JSON.parse(this.storage.getItem(key) ?? "null") ?? fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  async members(wardId: WardId): Promise<Member[]> {
+    try {
+      const list = await this.req<Member[]>(`/members?ward=${wardId}`);
+      this.storage.setItem(this.namesKey(wardId), JSON.stringify(list));
+      return list;
+    } catch (e) {
+      if (e instanceof NetworkError) return this.readJSON<Member[]>(this.namesKey(wardId), []);
+      throw e;
+    }
+  }
+  async addMembers(wardId: WardId, names: string[]): Promise<Member[]> {
+    const r = await this.req<Member[] | { added: number }>("/members", { method: "POST", body: JSON.stringify({ wardId, names }) });
+    return Array.isArray(r) ? r : [];
+  }
+  async removeMember(id: string) {
+    await this.req(`/members/${encodeURIComponent(id)}`, { method: "DELETE" });
+  }
+  async marks(wardId: WardId, dates: string[]): Promise<Record<string, Marks>> {
+    const sorted = [...dates].sort();
+    let out: Record<string, Marks> = {};
+    try {
+      const rows = await this.req<{ member_id: string; date: string; status: "P" | "A" }[]>(`/marks?ward=${wardId}&from=${sorted[0]}&to=${sorted[sorted.length - 1]}`);
+      for (const r of rows) (out[r.date] ??= {})[r.member_id] = r.status;
+      this.storage.setItem(this.marksKey(wardId), JSON.stringify(out));
+    } catch (e) {
+      if (!(e instanceof NetworkError)) throw e;
+      out = this.readJSON<Record<string, Marks>>(this.marksKey(wardId), {});
+    }
+    // Chamadas ainda não enviadas aparecem por cima.
+    for (const it of this.outbox()) if (it.kind === "marks" && it.wardId === wardId) out[it.date] = it.marks;
+    return Object.fromEntries(Object.entries(out).filter(([d]) => dates.includes(d)));
+  }
+  async saveMarks(wardId: WardId, date: string, marks: Marks) {
+    try {
+      await this.req("/marks", { method: "PUT", body: JSON.stringify({ wardId, date, marks }) });
+    } catch (e) {
+      if (!(e instanceof NetworkError)) throw e;
+      this.queue({ kind: "marks", wardId, date, marks, queuedAt: new Date().toISOString() });
+    }
+  }
+
+  async users(): Promise<User[]> {
+    return this.req<User[]>("/users");
+  }
+  async saveUser(u: Omit<User, "id"> & { id?: string }): Promise<User> {
+    return this.req<User>("/users", { method: "PUT", body: JSON.stringify(u) });
+  }
+  async deleteUser(id: string): Promise<void> {
+    await this.req(`/users/${encodeURIComponent(id)}`, { method: "DELETE" });
+  }
+}

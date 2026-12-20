@@ -1,0 +1,35 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "frequencia",
+  "main": "worker/src/index.ts",
+  // O deploy (inclusive pelo GitHub, no Cloudflare Workers Builds) gera o app antes de publicar.
+  "build": { "command": "npx vite build" },
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      // Sem database_id: o Cloudflare cria o banco automaticamente no primeiro deploy.
+      // As tabelas são criadas pelo próprio Worker na primeira requisição (worker/src/schema.ts).
+      "database_name": "frequencia-db"
+    }
+  ],
+  // Limpeza diária dos dados com mais de 3 anos (03:00 UTC = 00:00 em São Paulo)
+  "triggers": { "crons": ["0 3 * * *"] },
+  "vars": {
+    "ENVIRONMENT": "production",
+    // Ex.: "estacapirituba.cloudflareaccess.com"
+    "ACCESS_TEAM_DOMAIN": "",
+    // Application Audience (AUD) Tag do aplicativo no Cloudflare Access
+    "ACCESS_AUD": "",
+    "BACKUP_RECOVERY_DAYS": "7",
+    // E-mail que vira administrador automaticamente no primeiro acesso
+    "ADMIN_EMAIL": ""
+  },
+  "observability": { "enabled": true }
+}

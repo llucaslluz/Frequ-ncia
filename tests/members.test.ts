@@ -1,0 +1,25 @@
+import { describe, expect, it } from "vitest";
+import { memberRows } from "../src/lib/members";
+
+describe("lista de membros", () => {
+  const ch = {
+    "jaragua|2026-11-29": { 0: "P", 1: "A", 2: "A" },
+    "jaragua|2026-12-06": { 0: "P", 1: "A", 2: "P" },
+    "jaragua|2026-12-13": { 0: "A", 1: "A" },
+    "jaragua|2026-12-20": { 0: "P", 1: "A" },
+  } as Record<string, Record<number, "P" | "A">>;
+  const rows = memberRows([{ id: "0", name: "Ana" }, { id: "1", name: "Bruno" }, { id: "2", name: "Carla" }], Object.fromEntries(Object.entries(ch).map(([k, v]) => [k.split("|")[1], v])), ["2026-11-29", "2026-12-06", "2026-12-13", "2026-12-20"]);
+
+  it("situação do domingo e 'não sei'", () => {
+    expect(rows.map((r) => r.status)).toEqual(["P", "A", undefined]);
+  });
+  it("domingos seguidos sem vir", () => {
+    expect(rows[1].absentStreak).toBe(4);
+    expect(rows[0].absentStreak).toBe(0);
+    expect(rows[2].absentStreak).toBe(0); // "não sei" não conta como falta
+  });
+  it("veio X de Y domingos marcados", () => {
+    expect([rows[0].present, rows[0].marked]).toEqual([3, 4]);
+    expect([rows[2].present, rows[2].marked]).toEqual([1, 2]);
+  });
+});

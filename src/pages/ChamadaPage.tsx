@@ -1,0 +1,253 @@
+import { ArrowLeft, Check, Circle, Search, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { formatDateBR, isSunday, lastSunday, monthOf, sundaysInMonth } from "../../shared/dates";
+import { canSeeNames, canWrite } from "../../shared/permissions";
+import { regularityFromCounts } from "../../shared/regularity";
+import type { Marks, WardId } from "../../shared/types";
+import { WARDS, wardName } from "../../shared/wards";
+import { Card, InfoBox } from "../components/ui";
+import { DuplicateError } from "../data/source";
+import { useApp } from "../data/store";
+import { useNames } from "../data/useNames";
+import { navigate } from "../router";
+
+type Status = "P" | "A" | undefined;
+type Filter = "todos" | "P" | "A" | "pendentes";
+
+/** Remove acentos e caixa para a pesquisa instantânea. */
+export function normalize(s: string): string {
+  return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+const draftKey = (w: string, d: string) => `freq:rascunho:${w}|${d}`;
+
+export default function ChamadaPage({ params }: { params: URLSearchParams }) {
+  const { mode, user, today, snapshot, saveMeeting, saveRegularity, toast, wards, source } = useApp();
+  const nameWards = user ? wards.filter((w) => canSeeNames(user, w) && canWrite(user, w)) : [];
+  const pWard = params.get("ala") as WardId | null;
+  const [wardId, setWardId] = useState<WardId | undefined>(pWard && nameWards.includes(pWard) ? pWard : nameWards[0]);
+  const pDate = params.get("data");
+  const [date, setDate] = useState(pDate && isSunday(pDate) && pDate <= today ? pDate : lastSunday(today));
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<Filter>("todos");
+  const [busy, setBusy] = useState(false);
+  const [marks, setMarks] = useState<Marks>({});
+  const [dirty, setDirty] = useState(false);
+  const dates = useMemo(() => [date], [date]);
+  const { members, sheets, loading, error } = useNames(wardId, dates);
+
+  // Começa pelo rascunho (se houver) ou pela chamada já salva.
+  useEffect(() => {
+    if (!wardId || loading) return;
+    let draft: Marks | null = null;
+    try {
+      draft = JSON.parse(localStorage.getItem(draftKey(wardId, date)) ?? "null");
+    } catch {
+      draft = null;
+    }
+    setMarks(draft ?? sheets[date] ?? {});
+    setDirty(!!draft);
+  }, [wardId, date, sheets, loading]);
+
+  const counts = useMemo(() => {
+    let p = 0;
+    let a = 0;
+    for (const m of members) {
+      if (marks[m.id] === "P") p++;
+      else if (marks[m.id] === "A") a++;
+    }
+    return { p, a, pend: members.length - p - a, total: members.length };
+  }, [members, marks]);
+
+  if (!wardId) {
+    return (
+      <div className="p-5">
+        <InfoBox>A chamada por nome é feita pelo bispado ou pela secretaria de cada ala. A estaca e o administrador veem apenas os números.</InfoBox>
+      </div>
+    );
+  }
+
+  const update = (next: Marks) => {
+    setMarks(next);
+    setDirty(true);
+    localStorage.setItem(draftKey(wardId, date), JSON.stringify(next));
+  };
+  const cycle = (id: string) => {
+    const next = { ...marks };
+    const cur: Status = next[id];
+    if (cur === undefined) next[id] = "P";
+    else if (cur === "P") next[id] = "A";
+    else delete next[id];
+    update(next);
+  };
+  const markRestAbsent = () => {
+    const next = { ...marks };
+    members.forEach((m) => {
+      if (!next[m.id]) next[m.id] = "A";
+    });
+    update(next);
+  };
+
+  const q = normalize(query.trim());
+  const list = members
+    .map((m) => ({ ...m, s: marks[m.id] as Status }))
+    .filter((x) => !q || normalize(x.name).includes(q))
+    .filter((x) => filter === "todos" || (filter === "pendentes" ? x.s === undefined : x.s === filter));
+
+  const finish = async () => {
+    if (!source) return;
+    setBusy(true);
+    try {
+      await source.saveMarks(wardId, date, marks);
+      localStorage.removeItem(draftKey(wardId, date));
+      setDirty(false);
+      const existing = snapshot.meetings.find((m) => m.wardId === wardId && m.date === date);
+      const input = { wardId, date, attendance: counts.p, baptisms: existing?.baptisms ?? 0, notes: existing?.notes ?? "" };
+      const reason = "Atualizado pela chamada por nome";
+      if (!existing || existing.attendance !== counts.p) {
+        try {
+          await saveMeeting(input, existing ? { expectedVersion: existing.version, reason } : undefined);
+        } catch (e) {
+          if (!(e instanceof DuplicateError)) throw e;
+          await saveMeeting(input, { expectedVersion: e.existing.version, reason });
+        }
+      }
+      // Se todos os domingos do mês têm chamada, apura a regularidade automaticamente.
+      const month = monthOf(date);
+      const sundays = sundaysInMonth(month);
+      let msg = `Chamada salva: ${counts.p} presentes.`;
+      if (sundays[sundays.length - 1] <= today) {
+        const all = await source.marks(wardId, sundays);
+        if (sundays.every((d) => all[d])) {
+          const perPerson = members.map((m) => sundays.filter((d) => all[d][m.id] === "P").length);
+          const r = regularityFromCounts(wardId, month, sundays.length, perPerson, user!.email);
+          await saveRegularity({ wardId, month, sundays: r.sundays, distinctPeople: r.distinctPeople, distribution: r.distribution, source: "chamada" });
+          msg += " Regularidade do mês apurada.";
+        }
+      }
+      toast(msg);
+    } catch (e) {
+      toast((e as Error).message, "erro");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  let lastLetter = "";
+
+  return (
+    <div>
+      <header className="flex items-center gap-2 px-4 pt-4">
+        <button className="rounded-full p-2 hover:bg-slate-100" onClick={() => navigate("registrar", { ala: wardId, data: date })} aria-label="Voltar">
+          <ArrowLeft className="h-6 w-6 text-navy-700" />
+        </button>
+        <div>
+          <h1 className="text-2xl font-bold">Chamada por nome</h1>
+          <p className="text-sm text-slate-500">{wardName(wardId)} · {formatDateBR(date)}{mode === "demo" ? " · nomes fictícios" : ""}</p>
+        </div>
+      </header>
+
+      <div className="space-y-3 px-4 pt-3">
+        {nameWards.length > 1 && (
+          <div className="flex flex-wrap gap-2">
+            {WARDS.filter((w) => nameWards.includes(w.id)).map((w) => (
+              <button key={w.id} className={wardId === w.id ? "chip-on" : "chip-off"} onClick={() => setWardId(w.id)}>{w.name}</button>
+            ))}
+          </div>
+        )}
+        <input
+          type="date"
+          className="input"
+          aria-label="Domingo da chamada"
+          value={date}
+          max={today}
+          onChange={(e) => e.target.value && setDate(isSunday(e.target.value) ? e.target.value : lastSunday(e.target.value))}
+        />
+      </div>
+
+      {error && <div className="px-4 pt-3"><InfoBox tone="error">{error}</InfoBox></div>}
+      {!loading && members.length === 0 && !error && (
+        <div className="px-4 pt-3">
+          <InfoBox>A lista de membros desta ala está vazia. Cadastre os nomes em “Quem faltou” → Editar lista.</InfoBox>
+          <button className="btn-secondary mt-3 w-full" onClick={() => navigate("membros", { ala: wardId, editar: "1" })}>Cadastrar nomes</button>
+        </div>
+      )}
+
+      {members.length > 0 && (
+        <>
+          <div className="sticky top-0 z-30 mt-3 space-y-2 border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur">
+            <div className="grid grid-cols-4 gap-2 text-center" aria-live="polite">
+              <Counter label="Presentes" value={counts.p} cls="bg-emerald-50 text-emerald-700 border-emerald-200" on={filter === "P"} onClick={() => setFilter(filter === "P" ? "todos" : "P")} />
+              <Counter label="Ausentes" value={counts.a} cls="bg-red-50 text-red-700 border-red-200" on={filter === "A"} onClick={() => setFilter(filter === "A" ? "todos" : "A")} />
+              <Counter label="Pendentes" value={counts.pend} cls="bg-slate-100 text-slate-600 border-slate-200" on={filter === "pendentes"} onClick={() => setFilter(filter === "pendentes" ? "todos" : "pendentes")} />
+              <Counter label="Total" value={counts.total} cls="bg-petrol-50 text-petrol-700 border-petrol-100" on={filter === "todos"} onClick={() => setFilter("todos")} />
+            </div>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+              <input className="input pl-10" placeholder="Pesquisar nome…" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Pesquisar nome" />
+              {query && (
+                <button className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-400" onClick={() => setQuery("")} aria-label="Limpar pesquisa">
+                  <X className="h-5 w-5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="px-4 pt-2">
+            <p className="mb-2 text-xs text-slate-400">Toque no nome para marcar. Toque de novo para mudar.{dirty ? " · Não salvo ainda" : ""}</p>
+            {list.length === 0 && <InfoBox>Nenhum nome encontrado.</InfoBox>}
+            <ul>
+              {list.map((x) => {
+                const letter = normalize(x.name[0]).toUpperCase();
+                const header = !q && filter === "todos" && letter !== lastLetter ? letter : null;
+                lastLetter = letter;
+                return (
+                  <li key={x.id}>
+                    {header && <div className="mb-1 mt-3 text-xs font-bold text-petrol-700">{header}</div>}
+                    <button
+                      onClick={() => cycle(x.id)}
+                      aria-label={`${x.name}: ${x.s === "P" ? "presente" : x.s === "A" ? "ausente" : "pendente"}`}
+                      className={`mb-1.5 flex w-full items-center gap-3 rounded-2xl border px-3 py-3 text-left transition active:scale-[0.99] ${
+                        x.s === "P" ? "border-emerald-200 bg-emerald-50" : x.s === "A" ? "border-red-200 bg-red-50" : "border-slate-200 bg-white"
+                      }`}
+                    >
+                      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${x.s === "P" ? "bg-emerald-500 text-white" : x.s === "A" ? "bg-red-500 text-white" : "bg-slate-200 text-slate-400"}`}>
+                        {x.s === "P" ? <Check className="h-5 w-5" strokeWidth={3} /> : x.s === "A" ? <X className="h-5 w-5" strokeWidth={3} /> : <Circle className="h-4 w-4" />}
+                      </span>
+                      <span className={`flex-1 text-base font-medium ${x.s === undefined ? "text-slate-500" : "text-slate-800"}`}>{x.name}</span>
+                      <span className={`text-xs font-semibold ${x.s === "P" ? "text-emerald-700" : x.s === "A" ? "text-red-700" : "text-slate-400"}`}>
+                        {x.s === "P" ? "Presente" : x.s === "A" ? "Ausente" : "Pendente"}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+
+            <Card className="mt-4">
+              <div className="space-y-2">
+                <button className="btn-primary w-full py-4 text-lg" disabled={busy} onClick={finish}>
+                  <Check className="h-6 w-6" /> Concluir e lançar {counts.p} presentes
+                </button>
+                <div className="grid grid-cols-2 gap-2">
+                  <button className="btn-secondary" onClick={markRestAbsent} disabled={counts.pend === 0}>Pendentes → ausentes</button>
+                  <button className="btn-secondary" onClick={() => navigate("membros", { ala: wardId, data: date })}>Ver quem faltou</button>
+                </div>
+                <button className="btn-ghost w-full" onClick={() => update({})}>Limpar chamada</button>
+              </div>
+            </Card>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Counter({ label, value, cls, on, onClick }: { label: string; value: number; cls: string; on: boolean; onClick(): void }) {
+  return (
+    <button onClick={onClick} aria-pressed={on} className={`rounded-2xl border px-1 py-2 ${cls} ${on ? "ring-2 ring-petrol-500" : ""}`}>
+      <div className="text-2xl font-bold leading-none">{value}</div>
+      <div className="mt-1 text-[11px] font-semibold">{label}</div>
+    </button>
+  );
+}

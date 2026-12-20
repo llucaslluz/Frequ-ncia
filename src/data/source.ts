@@ -1,0 +1,52 @@
+import type { AuditEntry, MeetingInput, MeetingRecord, Member, Marks, RegularitySummary, User, WardId } from "../../shared/types";
+
+export type Mode = "demo" | "prod";
+
+export class DuplicateError extends Error {
+  constructor(public existing: MeetingRecord) {
+    super("Já existe um lançamento para esta ala neste domingo.");
+  }
+}
+export class ConflictError extends Error {
+  constructor() {
+    super("Este lançamento foi alterado por outra pessoa. Atualize a tela e tente novamente.");
+  }
+}
+export class PermissionError extends Error {
+  constructor(msg = "Você não tem permissão para esta ação.") {
+    super(msg);
+  }
+}
+export class ValidationError extends Error {
+  constructor(public errors: string[]) {
+    super(errors.join(" "));
+  }
+}
+
+export interface Snapshot {
+  meetings: MeetingRecord[];
+  regularity: RegularitySummary[];
+}
+
+/** Contrato comum aos ambientes de demonstração e de produção. */
+export interface DataSource {
+  mode: Mode;
+  me(): Promise<User>;
+  load(): Promise<Snapshot>;
+  /** Cria (sem `expectedVersion`) ou corrige (com `expectedVersion`) um lançamento. */
+  saveMeeting(input: MeetingInput, opts?: { expectedVersion?: number; reason?: string }): Promise<MeetingRecord>;
+  deleteMeeting(id: string, reason: string): Promise<void>;
+  saveRegularity(s: Omit<RegularitySummary, "updatedAt" | "updatedBy">): Promise<RegularitySummary>;
+  audit(): Promise<AuditEntry[]>;
+  /** Quantidade de alterações aguardando envio ao servidor (offline). */
+  pendingCount(): number;
+  sync(): Promise<{ sent: number; failed: number }>;
+
+  // Presença por nome (somente bispado e secretaria da própria ala).
+  members(wardId: WardId): Promise<Member[]>;
+  addMembers(wardId: WardId, names: string[]): Promise<Member[]>;
+  removeMember(id: string): Promise<void>;
+  /** Chamadas salvas dos domingos pedidos: data -> marcações. Domingo sem chave = chamada não feita. */
+  marks(wardId: WardId, dates: string[]): Promise<Record<string, Marks>>;
+  saveMarks(wardId: WardId, date: string, marks: Marks): Promise<void>;
+}

@@ -1,0 +1,5 @@
+# Copie para .dev.vars para desenvolvimento local (npm run dev:api).
+# Em desenvolvimento, o Cloudflare Access é simulado com este e-mail:
+ENVIRONMENT=development
+DEV_USER_EMAIL=seu-email@exemplo.com
+ADMIN_EMAIL=seu-email@exemplo.com
