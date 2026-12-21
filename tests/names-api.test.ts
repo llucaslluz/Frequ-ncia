@@ -184,3 +184,18 @@ describe("recomeçar os testes", () => {
     expect(n("users")).toBe(5);
   });
 });
+
+describe("importação de lançamentos", () => {
+  it("só o administrador importa; domingos já lançados ficam como estão", async () => {
+    const rows = [
+      { wardId: "jaragua", date: "2026-11-01", attendance: 118 },
+      { wardId: "pirituba", date: "2026-11-01", attendance: 134 },
+    ];
+    expect((await call(SEC, "POST", "/meetings/import", { rows })).status).toBe(403);
+    expect((await call("admin@x.com", "POST", "/meetings/import", { rows: [{ wardId: "jaragua", date: "2026-11-02", attendance: 1 }] })).status).toBe(400);
+    const a = await j(call("admin@x.com", "POST", "/meetings/import", { rows }));
+    expect(a.created + a.skipped).toBe(2);
+    const b = await j(call("admin@x.com", "POST", "/meetings/import", { rows }));
+    expect(b).toEqual({ created: 0, skipped: 2 });
+  });
+});

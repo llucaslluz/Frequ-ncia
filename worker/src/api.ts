@@ -220,6 +220,25 @@ export async function handleApi(req: Request, env: Env, deps: Deps = {}): Promis
     return json({ ok: true });
   }
 
+  if (path === "/meetings/import" && method === "POST") {
+    // Importação de totais antigos: só o administrador. Não mexe em domingo que já tem lançamento.
+    if (!canManageUsers(user)) return err(403, "Somente o administrador pode importar lançamentos.");
+    const b = await readJson<{ rows?: { wardId: string; date: string; attendance: number }[] }>(req);
+    const rows = Array.isArray(b?.rows) ? b!.rows! : null;
+    if (!rows || !rows.length || rows.length > 1000) return err(400, "Envie entre 1 e 1000 linhas.");
+    const errors: string[] = [];
+    rows.forEach((r, i) => {
+      const v = validateMeeting({ wardId: r.wardId as never, date: r.date, attendance: r.attendance, baptisms: 0, notes: "" }, today);
+      if (!v.ok) errors.push(`Linha ${i + 1}: ${v.errors[0]}`);
+    });
+    if (errors.length) return json({ errors: errors.slice(0, 10) }, 400);
+    let created = 0;
+    for (const r of rows) {
+      const m = await repo.insertMeeting({ wardId: r.wardId as never, date: r.date, attendance: r.attendance, baptisms: 0, notes: "" }, user.email);
+      if (m) created++;
+    }
+    return json({ created, skipped: rows.length - created });
+  }
   if (path === "/reset" && method === "POST") {
     // Recomeçar os testes: só o administrador, e só com a confirmação explícita.
     if (!canManageUsers(user)) return err(403, "Somente o administrador pode apagar os dados.");

@@ -314,6 +314,10 @@ export class ApiSource implements DataSource {
     return Object.fromEntries(Object.entries(out).filter(([d]) => dates.includes(d)));
   }
 
+  /** Importa totais de domingos antigos; domingos que já têm lançamento ficam como estão. */
+  async importMeetings(rows: { wardId: string; date: string; attendance: number }[]): Promise<{ created: number; skipped: number }> {
+    return this.req("/meetings/import", { method: "POST", body: JSON.stringify({ rows }) });
+  }
   /** Apaga lançamentos, chamadas e visitantes de todas as alas (mantém nomes e usuários) e limpa as cópias locais. */
   async resetData(): Promise<void> {
     await this.req("/reset", { method: "POST", body: JSON.stringify({ confirm: "APAGAR" }) });

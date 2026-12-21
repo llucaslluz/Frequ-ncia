@@ -1,4 +1,5 @@
 import { Download, RefreshCw, RotateCcw, Shield, Smartphone, Trash2, UserPlus, Users } from "lucide-react";
+import { parseMeetingLines } from "../lib/importMeetings";
 import { useEffect, useState } from "react";
 import { formatDateBR } from "../../shared/dates";
 import { canAddNames, canManageUsers, canSeeNames, ROLE_LABELS } from "../../shared/permissions";
@@ -104,6 +105,7 @@ export default function SettingsPage() {
         )}
 
         {mode === "prod" && canManageUsers(user) && source instanceof ApiSource && <UsersCard api={source} />}
+        {mode === "prod" && canManageUsers(user) && source instanceof ApiSource && <ImportMeetingsCard api={source} />}
         {mode === "prod" && canManageUsers(user) && source instanceof ApiSource && <ResetCard api={source} />}
 
         <section className="card px-5">
@@ -131,6 +133,40 @@ export default function SettingsPage() {
         <p className="pb-4 text-center text-xs text-slate-400">Frequência v0.1 · Estaca Pirituba</p>
       </div>
     </div>
+  );
+}
+
+function ImportMeetingsCard({ api }: { api: ApiSource }) {
+  const { toast, refresh } = useApp();
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const parsed = parseMeetingLines(text);
+  const run = async () => {
+    if (parsed.errors.length) return toast(parsed.errors[0], "erro");
+    setBusy(true);
+    try {
+      const r = await api.importMeetings(parsed.rows);
+      await refresh();
+      setText("");
+      toast(`${r.created} lançamentos incluídos${r.skipped ? `, ${r.skipped} já existiam` : ""}.`);
+    } catch (e) {
+      toast((e as Error).message, "erro");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card title="Importar lançamentos">
+      <textarea
+        className="input h-32 font-mono text-xs"
+        placeholder={"Jaraguá;06/12/2026;101"}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <button className="btn-primary mt-3 w-full" disabled={busy || !parsed.rows.length} onClick={run}>
+        Importar {parsed.rows.length || ""} {parsed.rows.length === 1 ? "lançamento" : "lançamentos"}
+      </button>
+    </Card>
   );
 }
 
