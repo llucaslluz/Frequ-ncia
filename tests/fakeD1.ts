@@ -29,7 +29,7 @@ class Stmt {
 
 export function createFakeD1(opts: { empty?: boolean } = {}) {
   const db = new DatabaseSync(":memory:");
-  if (!opts.empty) for (const f of ["0001_init.sql", "0002_members.sql"]) db.exec(readFileSync(new URL(`../db/migrations/${f}`, import.meta.url), "utf8"));
+  if (!opts.empty) for (const f of ["0001_init.sql", "0002_members.sql", "0003_visitors.sql"]) db.exec(readFileSync(new URL(`../db/migrations/${f}`, import.meta.url), "utf8"));
   const d1 = {
     prepare: (sql: string) => new Stmt(db, sql),
     async batch(stmts: Stmt[]) {

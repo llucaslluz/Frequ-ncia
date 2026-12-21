@@ -1,4 +1,4 @@
-import type { AuditEntry, MeetingInput, MeetingRecord, Member, Marks, RegularitySummary, User, WardId } from "../../shared/types";
+import type { AuditEntry, MeetingInput, MeetingRecord, Member, Marks, RegularitySummary, User, Visitor, WardId } from "../../shared/types";
 
 export type Mode = "demo" | "prod";
 
@@ -53,4 +53,12 @@ export interface DataSource {
   /** Chamadas salvas dos domingos pedidos: data -> marcações. Domingo sem chave = chamada não feita. */
   marks(wardId: WardId, dates: string[]): Promise<Record<string, Marks>>;
   saveMarks(wardId: WardId, date: string, marks: Marks): Promise<void>;
+  /** Visitantes dos domingos pedidos: data -> lista. */
+  visitors(wardId: WardId, dates: string[]): Promise<Record<string, Visitor[]>>;
+  saveVisitors(wardId: WardId, date: string, list: Visitor[]): Promise<void>;
+  /** Procura, nas OUTRAS alas, nomes que combinam com o texto (mínimo de 3 letras). */
+  searchMembers(wardId: WardId, query: string): Promise<{ id: string; name: string; wardId: WardId }[]>;
+  /** Membros DESTA ala marcados em outra ala: data -> id do membro -> ala onde esteve. */
+  away(wardId: WardId, dates: string[]): Promise<Away>;
 }
+export type Away = Record<string, Record<string, WardId>>;

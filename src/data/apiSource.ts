@@ -2,8 +2,8 @@
 // Funciona offline: leituras usam a última cópia guardada e gravações entram numa
 // fila ("outbox") enviada automaticamente quando a conexão volta.
 
-import type { AuditEntry, MeetingInput, MeetingRecord, Member, Marks, RegularitySummary, User, WardId } from "../../shared/types";
-import { ConflictError, DuplicateError, PermissionError, ValidationError, type DataSource, type Snapshot } from "./source";
+import type { AuditEntry, MeetingInput, MeetingRecord, Member, Marks, RegularitySummary, User, Visitor, VisitorKind, WardId } from "../../shared/types";
+import { ConflictError, DuplicateError, PermissionError, ValidationError, type Away, type DataSource, type Snapshot } from "./source";
 
 const CACHE_KEY = "freq:prod:cache";
 const OUTBOX_KEY = "freq:prod:outbox";
@@ -13,7 +13,8 @@ type OutboxItem =
   | { kind: "meeting"; input: MeetingInput; expectedVersion?: number; reason?: string; queuedAt: string }
   | { kind: "delete"; id: string; reason: string; queuedAt: string }
   | { kind: "regularity"; body: Omit<RegularitySummary, "updatedAt" | "updatedBy">; queuedAt: string }
-  | { kind: "marks"; wardId: WardId; date: string; marks: Marks; queuedAt: string };
+  | { kind: "marks"; wardId: WardId; date: string; marks: Marks; queuedAt: string }
+  | { kind: "visitors"; wardId: WardId; date: string; list: Visitor[]; queuedAt: string };
 
 class NetworkError extends Error {}
 
@@ -125,7 +126,7 @@ export class ApiSource implements DataSource {
     const items = this.outbox().filter((x) =>
       item.kind === "meeting" && x.kind === "meeting"
         ? !(x.input.wardId === item.input.wardId && x.input.date === item.input.date)
-        : item.kind === "marks" && x.kind === "marks"
+        : (item.kind === "marks" && x.kind === "marks") || (item.kind === "visitors" && x.kind === "visitors")
           ? !(x.wardId === item.wardId && x.date === item.date)
           : true,
     );
@@ -194,6 +195,7 @@ export class ApiSource implements DataSource {
         else if (item.kind === "delete")
           await this.req(`/meetings/${encodeURIComponent(item.id)}`, { method: "DELETE", body: JSON.stringify({ reason: item.reason }) });
         else if (item.kind === "regularity") await this.req("/regularity", { method: "PUT", body: JSON.stringify(item.body) });
+        else if (item.kind === "visitors") await this.req("/visitors", { method: "PUT", body: JSON.stringify({ wardId: item.wardId, date: item.date, visitors: item.list }) });
         else await this.req("/marks", { method: "PUT", body: JSON.stringify({ wardId: item.wardId, date: item.date, marks: item.marks }) });
         sent++;
       } catch (e) {
@@ -263,6 +265,50 @@ export class ApiSource implements DataSource {
       if (!(e instanceof NetworkError)) throw e;
       this.queue({ kind: "marks", wardId, date, marks, queuedAt: new Date().toISOString() });
     }
+  }
+
+  private visitorsKey = (wardId: WardId) => `freq:prod:visitors:${wardId}`;
+  async visitors(wardId: WardId, dates: string[]): Promise<Record<string, Visitor[]>> {
+    const sorted = [...dates].sort();
+    let out: Record<string, Visitor[]> = {};
+    try {
+      const rows = await this.req<{ date: string; name: string; kind: VisitorKind; home_ward_id: WardId | null; member_id: string | null }[]>(
+        `/visitors?ward=${wardId}&from=${sorted[0]}&to=${sorted[sorted.length - 1]}`,
+      );
+      for (const r of rows) (out[r.date] ??= []).push({ name: r.name, kind: r.kind, ...(r.home_ward_id ? { homeWardId: r.home_ward_id } : {}), ...(r.member_id ? { memberId: r.member_id } : {}) });
+      this.storage.setItem(this.visitorsKey(wardId), JSON.stringify(out));
+    } catch (e) {
+      if (!(e instanceof NetworkError)) throw e;
+      out = this.readJSON<Record<string, Visitor[]>>(this.visitorsKey(wardId), {});
+    }
+    for (const it of this.outbox()) if (it.kind === "visitors" && it.wardId === wardId) out[it.date] = it.list;
+    return Object.fromEntries(Object.entries(out).filter(([d]) => dates.includes(d)));
+  }
+  async saveVisitors(wardId: WardId, date: string, list: Visitor[]) {
+    try {
+      await this.req("/visitors", { method: "PUT", body: JSON.stringify({ wardId, date, visitors: list }) });
+    } catch (e) {
+      if (!(e instanceof NetworkError)) throw e;
+      this.queue({ kind: "visitors", wardId, date, list, queuedAt: new Date().toISOString() });
+    }
+  }
+
+  async searchMembers(wardId: WardId, query: string) {
+    return this.req<{ id: string; name: string; wardId: WardId }[]>(`/members/search?ward=${wardId}&q=${encodeURIComponent(query)}`);
+  }
+  private awayKey = (wardId: WardId) => `freq:prod:away:${wardId}`;
+  async away(wardId: WardId, dates: string[]): Promise<Away> {
+    const sorted = [...dates].sort();
+    let out: Away = {};
+    try {
+      const rows = await this.req<{ member_id: string; date: string; ward_id: WardId }[]>(`/away?ward=${wardId}&from=${sorted[0]}&to=${sorted[sorted.length - 1]}`);
+      for (const r of rows) (out[r.date] ??= {})[r.member_id] = r.ward_id;
+      this.storage.setItem(this.awayKey(wardId), JSON.stringify(out));
+    } catch (e) {
+      if (!(e instanceof NetworkError)) throw e;
+      out = this.readJSON<Away>(this.awayKey(wardId), {});
+    }
+    return Object.fromEntries(Object.entries(out).filter(([d]) => dates.includes(d)));
   }
 
   async users(): Promise<User[]> {

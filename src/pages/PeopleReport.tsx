@@ -1,10 +1,11 @@
 import { Search } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { addMonths, formatDayMonth, formatMonth, monthOf, sundaysInMonth } from "../../shared/dates";
 import { canSeeNames } from "../../shared/permissions";
-import type { WardId } from "../../shared/types";
+import type { Visitor, WardId } from "../../shared/types";
 import { WARDS } from "../../shared/wards";
 import { NaoApurado } from "../components/ui";
+import { visitorTag } from "../components/Visitors";
 import { useApp } from "../data/store";
 import { useNames } from "../data/useNames";
 import { peopleByAttendance, type PeopleGroup } from "../lib/members";
@@ -19,7 +20,7 @@ const GROUPS: { id: PeopleGroup; label: string; on: string; bar: string }[] = [
 
 /** Relatório por pessoas: quem veio sempre, quem faz rodízio e quem não veio, com a lista de nomes. */
 export default function PeopleReport() {
-  const { user, wards, today, scope } = useApp();
+  const { user, wards, today, scope, source } = useApp();
   const nameWards = user ? wards.filter((w) => canSeeNames(user, w)) : [];
   const [wardId, setWardId] = useState<WardId | undefined>(scope !== "estaca" && nameWards.includes(scope) ? scope : nameWards[0]);
   const monthsList = useMemo(() => [0, 1, 2, 3].map((i) => addMonths(monthOf(today), -i)), [today]);
@@ -29,8 +30,33 @@ export default function PeopleReport() {
   const [missing, setMissing] = useState<"todos" | "ausentes" | "pendentes">("todos");
   const [query, setQuery] = useState("");
   const sundays = useMemo(() => sundaysInMonth(month).filter((d) => d <= today), [month, today]);
-  const { members, sheets, loading, error } = useNames(wardId, sundays);
-  const data = useMemo(() => peopleByAttendance(members, sheets, sundays), [members, sheets, sundays]);
+  const { members, sheets, away, loading, error } = useNames(wardId, sundays);
+  const data = useMemo(() => peopleByAttendance(members, sheets, sundays, away), [members, sheets, sundays, away]);
+
+  // Visitantes do mês (quem estava presente e não é da lista da ala), agrupados por pessoa.
+  const [visits, setVisits] = useState<Record<string, Visitor[]>>({});
+  const [showVisitors, setShowVisitors] = useState(false);
+  const sundaysKey = sundays.join(",");
+  useEffect(() => {
+    if (!source || !wardId) return;
+    let live = true;
+    setVisits({});
+    source.visitors(wardId, sundaysKey.split(",")).then((r) => live && setVisits(r)).catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [source, wardId, sundaysKey]);
+  const visitors = useMemo(() => {
+    const by = new Map<string, { v: Visitor; times: number }>();
+    for (const list of Object.values(visits))
+      for (const v of list) {
+        const k = `${v.kind}|${v.homeWardId ?? ""}|${v.memberId ?? normalizeName(v.name)}`;
+        const cur = by.get(k);
+        if (cur) cur.times++;
+        else by.set(k, { v, times: 1 });
+      }
+    return [...by.values()].sort((a, b) => b.times - a.times || a.v.name.localeCompare(b.v.name, "pt-BR"));
+  }, [visits]);
 
   if (!wardId) return null;
   const count = (g: PeopleGroup) => data?.people.filter((p) => p.group === g).length ?? 0;
@@ -98,6 +124,26 @@ export default function PeopleReport() {
             {data.sundays.length} {data.sundays.length === 1 ? "domingo" : "domingos"} com chamada: {data.sundays.map(formatDayMonth).join(", ")}
           </p>
 
+          {visitors.length > 0 && (
+            <button aria-expanded={showVisitors} onClick={() => setShowVisitors(!showVisitors)} className={`flex w-full items-center justify-between rounded-2xl px-4 py-3 text-left ${showVisitors ? "bg-sky-50 ring-2 ring-sky-300" : "bg-slate-50"}`}>
+              <span className="font-semibold text-sky-800">Visitantes no mês</span>
+              <span className="text-2xl font-bold text-sky-800">{visitors.length}</span>
+            </button>
+          )}
+          {showVisitors && visitors.length > 0 && (
+            <ul className="card divide-y divide-slate-100 px-4">
+              {visitors.map(({ v, times }, i) => (
+                <li key={i} className="flex items-center gap-3 py-3">
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium text-slate-800">{v.name}</span>
+                    <span className="block text-xs font-semibold text-sky-700">{visitorTag(v)}</span>
+                  </span>
+                  <span className="shrink-0 text-sm font-semibold text-slate-500">{times} {times === 1 ? "domingo" : "domingos"}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+
           {group === "rodizio" && timesOptions.length > 1 && (
             <div className="-mx-5 overflow-x-auto px-5">
               <div className="flex gap-2">
@@ -132,8 +178,9 @@ export default function PeopleReport() {
               <li key={p.id} className="flex items-center gap-3 py-3">
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium text-slate-800">{p.name}</span>
+                  {p.away > 0 && <span className="block text-xs font-semibold text-sky-700">{p.away} {p.away === 1 ? "domingo" : "domingos"} em outra ala</span>}
                   <span className="mt-1 flex gap-1" aria-hidden="true">
-                    {p.marks.map((m, i) => <span key={i} className={`h-2.5 w-2.5 rounded-full ${m === "P" ? "bg-emerald-500" : m === "A" ? "bg-red-400" : "bg-slate-200"}`} />)}
+                    {p.marks.map((m, i) => <span key={i} className={`h-2.5 w-2.5 rounded-full ${m === "P" ? "bg-emerald-500" : m === "V" ? "bg-sky-500" : m === "A" ? "bg-red-400" : "bg-slate-200"}`} />)}
                   </span>
                 </span>
                 <span className="shrink-0 text-sm font-semibold text-slate-500">{p.present} de {data.sundays.length}</span>

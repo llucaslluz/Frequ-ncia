@@ -178,6 +178,8 @@ export class Repo {
 
 export interface MarkRow { member_id: string; date: string; status: "P" | "A" }
 
+export interface VisitorRow { date: string; name: string; kind: string; home_ward_id: string | null; member_id: string | null }
+
 export class NamesRepo {
   constructor(private db: D1Database) {}
 
@@ -216,12 +218,14 @@ export class NamesRepo {
     const [, r] = await this.db.batch([
       this.db.prepare("DELETE FROM attendance_marks WHERE ward_id = ?").bind(wardId),
       this.db.prepare("DELETE FROM members WHERE ward_id = ?").bind(wardId),
+      this.db.prepare("DELETE FROM visitors WHERE home_ward_id = ?").bind(wardId),
     ]);
     return r.meta.changes ?? 0;
   }
   async removeMember(id: string) {
     await this.db.batch([
       this.db.prepare("DELETE FROM attendance_marks WHERE member_id = ?").bind(id),
+      this.db.prepare("DELETE FROM visitors WHERE member_id = ?").bind(id),
       this.db.prepare("DELETE FROM members WHERE id = ?").bind(id),
     ]);
   }
@@ -248,8 +252,50 @@ export class NamesRepo {
         .bind(date, ts, by, JSON.stringify(marks), wardId),
     ]);
   }
+  async visitors(wardId: WardId, from: string, to: string): Promise<VisitorRow[]> {
+    const { results } = await this.db
+      .prepare("SELECT date, name, kind, home_ward_id, member_id FROM visitors WHERE ward_id = ? AND date BETWEEN ? AND ? ORDER BY date, name COLLATE NOCASE")
+      .bind(wardId, from, to)
+      .all<VisitorRow>();
+    return results;
+  }
+  /**
+   * Substitui os visitantes do domingo. Atômico: 2 instruções.
+   * "outra_ala" só entra se o membro existir em OUTRA ala; nome e ala de origem vêm da lista de lá.
+   */
+  async saveVisitors(wardId: WardId, date: string, list: { name: string; kind: string; memberId?: string }[], by: string) {
+    const ts = new Date().toISOString();
+    await this.db.batch([
+      this.db.prepare("DELETE FROM visitors WHERE ward_id = ? AND date = ?").bind(wardId, date),
+      this.db
+        .prepare(
+          `INSERT INTO visitors (id, ward_id, date, name, kind, home_ward_id, member_id, created_at, created_by)
+           SELECT lower(hex(randomblob(16))), ?, ?, COALESCE(m.name, json_extract(j.value, '$.name')), json_extract(j.value, '$.kind'), m.ward_id, m.id, ?, ?
+           FROM json_each(?) j
+           LEFT JOIN members m ON json_extract(j.value, '$.kind') = 'outra_ala' AND m.id = json_extract(j.value, '$.memberId') AND m.ward_id != ?
+           WHERE json_extract(j.value, '$.kind') != 'outra_ala' OR m.id IS NOT NULL`,
+        )
+        .bind(wardId, date, ts, by, JSON.stringify(list), wardId),
+    ]);
+  }
+  /** Membros DESTA ala que foram marcados em outra ala no período. */
+  async away(homeWardId: WardId, from: string, to: string): Promise<{ member_id: string; date: string; ward_id: string }[]> {
+    const { results } = await this.db
+      .prepare("SELECT member_id, date, ward_id FROM visitors WHERE home_ward_id = ? AND member_id IS NOT NULL AND date BETWEEN ? AND ?")
+      .bind(homeWardId, from, to)
+      .all<{ member_id: string; date: string; ward_id: string }>();
+    return results;
+  }
+  /** Nomes das outras alas, para marcar quem veio visitar. O filtro é feito fora (sem acentos). */
+  async membersOutside(wardId: WardId): Promise<{ id: string; name: string; ward_id: string }[]> {
+    const { results } = await this.db.prepare("SELECT id, name, ward_id FROM members WHERE ward_id != ?").bind(wardId).all<{ id: string; name: string; ward_id: string }>();
+    return results;
+  }
   async purge(cutoff: string): Promise<number> {
-    const r = await this.db.prepare("DELETE FROM attendance_marks WHERE date < ?").bind(cutoff).run();
+    const [r] = await this.db.batch([
+      this.db.prepare("DELETE FROM attendance_marks WHERE date < ?").bind(cutoff),
+      this.db.prepare("DELETE FROM visitors WHERE date < ?").bind(cutoff),
+    ]);
     return r.meta.changes ?? 0;
   }
 }

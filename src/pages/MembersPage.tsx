@@ -16,14 +16,14 @@ type Filter = "faltaram" | "naosei" | "vieram" | "semanas" | "todos";
 const WEEKS = 8;
 
 function Dot({ m }: { m: Mark | null }) {
-  const cls = m === "P" ? "bg-emerald-500" : m === "A" ? "bg-red-500" : m === undefined ? "bg-slate-300" : "bg-slate-100";
+  const cls = m === "P" ? "bg-emerald-500" : m === "V" ? "bg-sky-500" : m === "A" ? "bg-red-500" : m === undefined ? "bg-slate-300" : "bg-slate-100";
   return <span className={`h-2.5 w-2.5 rounded-full ${cls}`} />;
 }
 
 function StatusIcon({ s }: { s: Mark }) {
   return (
-    <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${s === "P" ? "bg-emerald-500 text-white" : s === "A" ? "bg-red-500 text-white" : "bg-slate-200 text-slate-400"}`}>
-      {s === "P" ? <Check className="h-5 w-5" strokeWidth={3} /> : s === "A" ? <X className="h-5 w-5" strokeWidth={3} /> : <Circle className="h-4 w-4" />}
+    <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${s === "P" ? "bg-emerald-500 text-white" : s === "V" ? "bg-sky-500 text-white" : s === "A" ? "bg-red-500 text-white" : "bg-slate-200 text-slate-400"}`}>
+      {s === "P" || s === "V" ? <Check className="h-5 w-5" strokeWidth={3} /> : s === "A" ? <X className="h-5 w-5" strokeWidth={3} /> : <Circle className="h-4 w-4" />}
     </span>
   );
 }
@@ -41,7 +41,7 @@ export default function MembersPage({ params }: { params: URLSearchParams }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<MemberRow | null>(null);
   const [editing, setEditing] = useState(params.get("editar") === "1");
-  const { members, sheets, loading, error, reload } = useNames(wardId, sundays);
+  const { members, sheets, away, loading, error, reload } = useNames(wardId, sundays);
 
   if (params.get("importar") === "1" && importWards.length > 0) return <AdminImport wards={importWards} />;
   if (!wardId) {
@@ -52,10 +52,10 @@ export default function MembersPage({ params }: { params: URLSearchParams }) {
   if (error && members.length === 0) return <div className="p-5"><InfoBox>Não foi possível carregar a lista: {error}</InfoBox></div>;
 
   const upto = sundays.filter((d) => d <= date);
-  const rows = memberRows(members, sheets, upto);
+  const rows = memberRows(members, sheets, upto, away);
   const hasSheet = !!sheets[date];
   const count = {
-    vieram: rows.filter((r) => r.status === "P").length,
+    vieram: rows.filter((r) => r.status === "P" || r.status === "V").length,
     faltaram: rows.filter((r) => r.status === "A").length,
     naosei: rows.filter((r) => r.status === undefined).length,
     semanas: rows.filter((r) => r.absentStreak >= 3).length,
@@ -64,7 +64,7 @@ export default function MembersPage({ params }: { params: URLSearchParams }) {
   const list = rows
     .filter((r) => !q || normalize(r.name).includes(q))
     .filter((r) =>
-      filter === "todos" ? true : filter === "vieram" ? r.status === "P" : filter === "faltaram" ? r.status === "A" : filter === "naosei" ? r.status === undefined : r.absentStreak >= 3,
+      filter === "todos" ? true : filter === "vieram" ? r.status === "P" || r.status === "V" : filter === "faltaram" ? r.status === "A" : filter === "naosei" ? r.status === undefined : r.absentStreak >= 3,
     )
     .sort((a, b) => (filter === "semanas" ? b.absentStreak - a.absentStreak : 0) || a.name.localeCompare(b.name, "pt-BR"));
 
@@ -149,6 +149,7 @@ export default function MembersPage({ params }: { params: URLSearchParams }) {
                     <StatusIcon s={r.status} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium text-slate-800">{r.name}</span>
+                      {r.awayWard && <span className="block text-xs font-semibold text-sky-700">Foi em {wardName(r.awayWard)}</span>}
                       <span className="mt-1 flex gap-1" aria-hidden="true">{r.history.map((h, i) => <Dot key={i} m={h} />)}</span>
                     </span>
                     {r.absentStreak >= 3 ? (
@@ -183,8 +184,8 @@ export default function MembersPage({ params }: { params: URLSearchParams }) {
                 return (
                   <li key={d} className="flex items-center justify-between py-2 text-sm">
                     <span>{formatDateBR(d)}</span>
-                    <span className={h === "P" ? "font-semibold text-emerald-600" : h === "A" ? "font-semibold text-red-600" : "text-slate-400"}>
-                      {h === "P" ? "Veio" : h === "A" ? "Faltou" : h === null ? "Sem chamada" : "Não sei"}
+                    <span className={h === "P" ? "font-semibold text-emerald-600" : h === "V" ? "font-semibold text-sky-700" : h === "A" ? "font-semibold text-red-600" : "text-slate-400"}>
+                      {h === "P" ? "Veio" : h === "V" ? `Foi em ${away[d]?.[open.id] ? wardName(away[d][open.id]) : "outra ala"}` : h === "A" ? "Faltou" : h === null ? "Sem chamada" : "Não sei"}
                     </span>
                   </li>
                 );

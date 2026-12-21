@@ -3,11 +3,11 @@
 
 import { todaySP } from "../../shared/dates";
 import { canAddNames, canSeeNames, canView, canWrite, visibleWards } from "../../shared/permissions";
-import type { AuditEntry, MeetingInput, MeetingRecord, Member, Marks, RegularitySummary, User, WardId } from "../../shared/types";
+import type { AuditEntry, MeetingInput, MeetingRecord, Member, Marks, RegularitySummary, User, Visitor, WardId } from "../../shared/types";
 import { validateMeeting, validateRegularity } from "../../shared/validation";
 import { WARD_IDS } from "../../shared/wards";
 import { generateDemo, type DemoState } from "./demoSeed";
-import { ConflictError, DuplicateError, PermissionError, ValidationError, type DataSource, type Snapshot } from "./source";
+import { ConflictError, DuplicateError, PermissionError, ValidationError, type Away, type DataSource, type Snapshot } from "./source";
 import { retentionCutoff } from "../../shared/retention";
 
 export const DEMO_KEY = "freq:demo:v2";
@@ -228,5 +228,41 @@ export class DemoSource implements DataSource {
     if (!canWrite(this.user, wardId)) throw new PermissionError();
     this.store.get().chamadas[`${wardId}|${date}`] = Object.fromEntries(Object.entries(marks).map(([k, v]) => [Number(k), v]));
     this.store.persist();
+  }
+  async visitors(wardId: WardId, dates: string[]): Promise<Record<string, Visitor[]>> {
+    this.names(wardId);
+    const all = this.store.get().visitantes ?? {};
+    return Object.fromEntries(dates.filter((d) => all[`${wardId}|${d}`]).map((d) => [d, all[`${wardId}|${d}`]]));
+  }
+  async saveVisitors(wardId: WardId, date: string, list: Visitor[]) {
+    this.names(wardId);
+    if (!canWrite(this.user, wardId)) throw new PermissionError();
+    const st = this.store.get();
+    (st.visitantes ??= {})[`${wardId}|${date}`] = list;
+    this.store.persist();
+  }
+  async searchMembers(wardId: WardId, query: string) {
+    this.names(wardId);
+    const norm = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+    const words = norm(query).split(/\s+/);
+    if (norm(query).length < 3) return [];
+    const out: { id: string; name: string; wardId: WardId }[] = [];
+    for (const [w, list] of Object.entries(this.store.get().members) as [WardId, string[]][]) {
+      if (w === wardId) continue;
+      list.forEach((name, i) => {
+        if (name && words.every((x) => norm(name).includes(x))) out.push({ id: String(i), name, wardId: w });
+      });
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name, "pt-BR")).slice(0, 20);
+  }
+  async away(wardId: WardId, dates: string[]): Promise<Away> {
+    this.names(wardId);
+    const out: Away = {};
+    for (const [k, list] of Object.entries(this.store.get().visitantes ?? {})) {
+      const [host, d] = k.split("|") as [WardId, string];
+      if (!dates.includes(d)) continue;
+      for (const v of list) if (v.kind === "outra_ala" && v.homeWardId === wardId && v.memberId) (out[d] ??= {})[v.memberId] = host;
+    }
+    return out;
   }
 }

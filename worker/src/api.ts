@@ -220,6 +220,49 @@ export async function handleApi(req: Request, env: Env, deps: Deps = {}): Promis
     return json({ ok: true });
   }
 
+  if (path === "/members/search" && method === "GET") {
+    // Para marcar um membro de outra ala que veio visitar: só nomes que combinam com o que foi digitado.
+    const ward = url.searchParams.get("ward");
+    if (!isWardId(ward) || !canSeeNames(user, ward)) return denyNames();
+    const norm = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+    const q = norm(url.searchParams.get("q") ?? "");
+    if (q.length < 3) return json([]);
+    const words = q.split(" ");
+    const found = (await names.membersOutside(ward))
+      .filter((m) => { const n = norm(m.name); return words.every((w) => n.includes(w)); })
+      .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"))
+      .slice(0, 20);
+    return json(found.map((m) => ({ id: m.id, name: m.name, wardId: m.ward_id })));
+  }
+  if (path === "/away" && method === "GET") {
+    const ward = url.searchParams.get("ward");
+    if (!isWardId(ward) || !canSeeNames(user, ward)) return denyNames();
+    const to = url.searchParams.get("to") ?? today;
+    const from = url.searchParams.get("from") ?? addDays(to, -7 * 12);
+    if (!isValidISODate(from) || !isValidISODate(to) || from > to || addDays(from, 366) < to) return err(400, "Período inválido (máximo de um ano).");
+    return json(await names.away(ward, from < cutoff ? cutoff : from, to));
+  }
+  if (path === "/visitors" && method === "GET") {
+    const ward = url.searchParams.get("ward");
+    if (!isWardId(ward) || !canSeeNames(user, ward)) return denyNames();
+    const to = url.searchParams.get("to") ?? today;
+    const from = url.searchParams.get("from") ?? addDays(to, -7 * 12);
+    if (!isValidISODate(from) || !isValidISODate(to) || from > to || addDays(from, 366) < to) return err(400, "Período inválido (máximo de um ano).");
+    return json(await names.visitors(ward, from < cutoff ? cutoff : from, to));
+  }
+  if (path === "/visitors" && method === "PUT") {
+    const b = await readJson<{ wardId?: string; date?: string; visitors?: { name?: unknown; kind?: unknown; memberId?: unknown }[] }>(req);
+    if (!b || !isWardId(b.wardId) || !Array.isArray(b.visitors)) return err(400, "Dados inválidos.");
+    if (!canSeeNames(user, b.wardId)) return denyNames();
+    if (!b.date || !isValidISODate(b.date) || !isSunday(b.date) || b.date > today || b.date < cutoff) return json({ errors: ["Escolha um domingo válido."] }, 400);
+    const kinds = ["conhecendo", "outra_estaca", "outro"];
+    const list = b.visitors.map((v) => ({ name: cleanName(v?.name), kind: String(v?.kind), ...(typeof v?.memberId === "string" ? { memberId: v.memberId } : {}) }));
+    const ok = (v: (typeof list)[number]) => (v.kind === "outra_ala" ? !!v.memberId : v.name.length >= 2 && kinds.includes(v.kind));
+    if (list.length > 300 || !list.every(ok)) return json({ errors: ["Visitantes inválidos."] }, 400);
+    await names.saveVisitors(b.wardId, b.date, list, user.email);
+    return json({ ok: true });
+  }
+
   return err(404, "Rota não encontrada.");
 }
 

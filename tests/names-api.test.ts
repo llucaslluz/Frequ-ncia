@@ -125,3 +125,45 @@ describe("API de nomes", () => {
     expect((await j(call("admin@x.com", "GET", "/members/count"))).jaragua).toBe(0);
   });
 });
+
+describe("visitantes e membros em outra ala", () => {
+  const SUN = "2026-12-13";
+  async function seed() {
+    await call(SEC, "POST", "/members", { wardId: "jaragua", names: ["Ana Souza", "João Gonçalves"] });
+    const pid = "p1";
+    raw.exec(`INSERT INTO members (id, ward_id, name, created_by) VALUES ('${pid}','pirituba','Sidney Camargo','x')`);
+    return pid;
+  }
+  it("guarda visitantes por tipo e só aceita domingo e tipos válidos", async () => {
+    await seed();
+    const ok = await call(SEC, "PUT", "/visitors", { wardId: "jaragua", date: SUN, visitors: [{ name: " Maria  Silva ", kind: "conhecendo" }, { name: "Pedro", kind: "outra_estaca" }] });
+    expect(ok.status).toBe(200);
+    const rows = await j(call(SEC, "GET", `/visitors?ward=jaragua&from=${SUN}&to=${SUN}`));
+    expect(rows.map((r: { name: string; kind: string }) => [r.name, r.kind])).toEqual([["Maria Silva", "conhecendo"], ["Pedro", "outra_estaca"]]);
+    expect((await call(SEC, "PUT", "/visitors", { wardId: "jaragua", date: SUN, visitors: [{ name: "X", kind: "conhecendo" }] })).status).toBe(400);
+    expect((await call(SEC, "PUT", "/visitors", { wardId: "jaragua", date: SUN, visitors: [{ name: "Fulano", kind: "inventado" }] })).status).toBe(400);
+    expect((await call(SEC, "PUT", "/visitors", { wardId: "pirituba", date: SUN, visitors: [] })).status).toBe(403);
+    expect((await call(SEC, "GET", "/visitors?ward=pirituba")).status).toBe(403);
+  });
+  it("pesquisa nomes só das outras alas, sem acento, a partir de 3 letras", async () => {
+    await seed();
+    expect(await j(call(SEC, "GET", "/members/search?ward=jaragua&q=si"))).toEqual([]);
+    const r = await j(call(SEC, "GET", "/members/search?ward=jaragua&q=sidney%20cam"));
+    expect(r).toEqual([{ id: "p1", name: "Sidney Camargo", wardId: "pirituba" }]);
+    // Nomes da própria ala não entram; quem não vê nomes não pesquisa.
+    expect(await j(call(SEC, "GET", "/members/search?ward=jaragua&q=goncalves"))).toEqual([]);
+    expect((await call(SEC, "GET", "/members/search?ward=pirituba&q=sidney")).status).toBe(403);
+  });
+  it("membro marcado em outra ala aparece para a ala de origem; id inventado ou da própria ala é ignorado", async () => {
+    const pid = await seed();
+    const own = (await j(call(SEC, "GET", "/members?ward=jaragua")))[0].id;
+    await call(SEC, "PUT", "/visitors", { wardId: "jaragua", date: SUN, visitors: [{ kind: "outra_ala", memberId: pid }, { kind: "outra_ala", memberId: "nao-existe" }, { kind: "outra_ala", memberId: own }] });
+    const rows = await j(call(SEC, "GET", `/visitors?ward=jaragua&from=${SUN}&to=${SUN}`));
+    expect(rows).toEqual([{ date: SUN, name: "Sidney Camargo", kind: "outra_ala", home_ward_id: "pirituba", member_id: pid }]);
+    expect(await j(call("bispo.pirituba@x.com", "GET", `/away?ward=pirituba&from=${SUN}&to=${SUN}`))).toEqual([{ member_id: pid, date: SUN, ward_id: "jaragua" }]);
+    expect((await call(SEC, "GET", "/away?ward=pirituba")).status).toBe(403);
+    // Tirar o membro da lista apaga também a visita.
+    await call("bispo.pirituba@x.com", "DELETE", `/members/${pid}`);
+    expect(await j(call(SEC, "GET", `/visitors?ward=jaragua&from=${SUN}&to=${SUN}`))).toEqual([]);
+  });
+});

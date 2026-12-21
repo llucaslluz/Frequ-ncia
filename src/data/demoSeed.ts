@@ -20,6 +20,7 @@ export interface DemoState {
   members: Record<WardId, (string | null)[]>;
   /** Chamadas nominais: chave "ala|data" -> { índice da pessoa: "P" | "A" }. */
   chamadas: Record<string, Record<number, "P" | "A">>;
+  visitantes?: Record<string, import("../../shared/types").Visitor[]>;
 }
 
 /** Ala, mês e domingos do exemplo obrigatório (fevereiro de 2026 tem 4 domingos). */

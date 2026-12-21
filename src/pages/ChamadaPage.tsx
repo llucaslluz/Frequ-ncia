@@ -3,9 +3,10 @@ import { useEffect, useMemo, useState } from "react";
 import { addDays, formatDateBR, isSunday, lastSunday, monthOf, sundaysInMonth } from "../../shared/dates";
 import { canSeeNames, canWrite } from "../../shared/permissions";
 import { regularityFromCounts } from "../../shared/regularity";
-import type { Marks, WardId } from "../../shared/types";
+import type { Marks, Visitor, WardId } from "../../shared/types";
 import { WARDS, wardName } from "../../shared/wards";
 import { InfoBox } from "../components/ui";
+import Visitors from "../components/Visitors";
 import { DuplicateError } from "../data/source";
 import { useApp } from "../data/store";
 import { useNames } from "../data/useNames";
@@ -20,6 +21,7 @@ export function normalize(s: string): string {
 }
 
 const draftKey = (w: string, d: string) => `freq:rascunho:${w}|${d}`;
+const visitorsDraftKey = (w: string, d: string) => `freq:rascunho-visitantes:${w}|${d}`;
 
 const FREQUENT_WEEKS = 8;
 
@@ -39,7 +41,26 @@ export default function ChamadaPage({ params, embedded = false }: { params: URLS
   // Carrega também os 8 domingos anteriores, para pôr no começo quem costuma vir.
   const dates = useMemo(() => [date, ...Array.from({ length: FREQUENT_WEEKS }, (_, i) => addDays(date, -7 * (i + 1)))], [date]);
   const recent = useMemo(() => [0, 1, 2, 3].map((i) => addDays(lastSunday(today), -7 * i)), [today]);
-  const { members, sheets, loading, error } = useNames(wardId, dates);
+  const { members, sheets, away, loading, error } = useNames(wardId, dates);
+  const [visitors, setVisitors] = useState<Visitor[]>([]);
+
+  // Visitantes do domingo: rascunho (se houver) ou o que já foi salvo.
+  useEffect(() => {
+    if (!wardId || !source) return;
+    let live = true;
+    let draft: Visitor[] | null = null;
+    try {
+      draft = JSON.parse(localStorage.getItem(visitorsDraftKey(wardId, date)) ?? "null");
+    } catch {
+      draft = null;
+    }
+    setVisitors(draft ?? []);
+    if (draft) setDirty(true);
+    else source.visitors(wardId, [date]).then((r) => live && setVisitors(r[date] ?? [])).catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [wardId, date, source]);
 
   // Começa pelo rascunho (se houver) ou pela chamada já salva.
   useEffect(() => {
@@ -51,7 +72,7 @@ export default function ChamadaPage({ params, embedded = false }: { params: URLS
       draft = null;
     }
     setMarks(draft ?? sheets[date] ?? {});
-    setDirty(!!draft);
+    setDirty(!!draft || !!localStorage.getItem(visitorsDraftKey(wardId, date)));
     setSaved(false);
   }, [wardId, date, sheets, loading]);
 
@@ -78,6 +99,12 @@ export default function ChamadaPage({ params, embedded = false }: { params: URLS
     setDirty(true);
     localStorage.setItem(draftKey(wardId, date), JSON.stringify(next));
   };
+  const updateVisitors = (next: Visitor[]) => {
+    setVisitors(next);
+    setDirty(true);
+    localStorage.setItem(visitorsDraftKey(wardId, date), JSON.stringify(next));
+  };
+  const total = counts.p + visitors.length;
   const cycle = (id: string) => {
     const next = { ...marks };
     const cur: Status = next[id];
@@ -114,13 +141,15 @@ export default function ChamadaPage({ params, embedded = false }: { params: URLS
     setBusy(true);
     try {
       await source.saveMarks(wardId, date, marks);
+      await source.saveVisitors(wardId, date, visitors);
       localStorage.removeItem(draftKey(wardId, date));
+      localStorage.removeItem(visitorsDraftKey(wardId, date));
       setDirty(false);
       setSaved(true);
       const existing = snapshot.meetings.find((m) => m.wardId === wardId && m.date === date);
-      const input = { wardId, date, attendance: counts.p, baptisms: existing?.baptisms ?? 0, notes: existing?.notes ?? "" };
+      const input = { wardId, date, attendance: total, baptisms: existing?.baptisms ?? 0, notes: existing?.notes ?? "" };
       const reason = "Atualizado pela chamada por nome";
-      if (!existing || existing.attendance !== counts.p) {
+      if (!existing || existing.attendance !== total) {
         try {
           await saveMeeting(input, existing ? { expectedVersion: existing.version, reason } : undefined);
         } catch (e) {
@@ -131,7 +160,7 @@ export default function ChamadaPage({ params, embedded = false }: { params: URLS
       // Se todos os domingos do mês têm chamada, apura a regularidade automaticamente.
       const month = monthOf(date);
       const sundays = sundaysInMonth(month);
-      let msg = `Chamada salva: ${counts.p} presentes.`;
+      let msg = `Chamada salva: ${total} presentes${visitors.length ? ` (${visitors.length} ${visitors.length === 1 ? "visitante" : "visitantes"})` : ""}.`;
       if (sundays[sundays.length - 1] <= today) {
         const all = await source.marks(wardId, sundays);
         if (sundays.every((d) => all[d])) {
@@ -228,6 +257,7 @@ export default function ChamadaPage({ params, embedded = false }: { params: URLS
           </div>
 
           <div className={embedded ? "pt-2" : "px-4 pt-2"}>
+            {!q && filter === "todos" && <Visitors wardId={wardId} list={visitors} onChange={updateVisitors} />}
             {list.length === 0 && <InfoBox>Nenhum nome encontrado.</InfoBox>}
             <ul>
               {list.map((x) => {
@@ -251,7 +281,10 @@ export default function ChamadaPage({ params, embedded = false }: { params: URLS
                       <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${x.s === "P" ? "bg-emerald-500 text-white" : x.s === "A" ? "bg-red-500 text-white" : "bg-slate-200 text-slate-400"}`}>
                         {x.s === "P" ? <Check className="h-5 w-5" strokeWidth={3} /> : x.s === "A" ? <X className="h-5 w-5" strokeWidth={3} /> : <Circle className="h-4 w-4" />}
                       </span>
-                      <span className={`flex-1 text-base font-medium ${x.s === undefined ? "text-slate-500" : "text-slate-800"}`}>{x.name}</span>
+                      <span className={`min-w-0 flex-1 text-base font-medium ${x.s === undefined ? "text-slate-500" : "text-slate-800"}`}>
+                        {x.name}
+                        {x.s !== "P" && away[date]?.[x.id] && <span className="block text-xs font-semibold text-sky-700">Foi em {wardName(away[date][x.id])}</span>}
+                      </span>
                     </button>
                   </li>
                 );
@@ -264,7 +297,7 @@ export default function ChamadaPage({ params, embedded = false }: { params: URLS
               )}
               <div className="grid grid-cols-2 gap-2">
                 <button className="btn-ghost" onClick={() => navigate("membros", { ala: wardId, data: date })}>Quem faltou</button>
-                <button className="btn-ghost" onClick={() => update({})}>Limpar</button>
+                <button className="btn-ghost" onClick={() => { update({}); updateVisitors([]); }}>Limpar</button>
               </div>
             </div>
           </div>
@@ -272,7 +305,7 @@ export default function ChamadaPage({ params, embedded = false }: { params: URLS
           {/* Sempre à mão, mesmo com a lista longa. */}
           <div className="fixed inset-x-0 z-30 mx-auto max-w-3xl px-4" style={{ bottom: "calc(5.5rem + env(safe-area-inset-bottom, 0px))" }}>
             <button className={`flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-base font-semibold shadow-lg ${isSaved ? "border border-emerald-200 bg-white text-emerald-700" : "bg-petrol-600 text-white active:bg-petrol-700"}`} disabled={busy || isSaved} onClick={finish}>
-              <Check className="h-5 w-5" /> {isSaved ? `Salvo · ${counts.p} presentes` : `Salvar · ${counts.p} presentes`}
+              <Check className="h-5 w-5" /> {isSaved ? `Salvo · ${total} presentes` : `Salvar · ${total} presentes`}
             </button>
           </div>
         </>

@@ -79,3 +79,20 @@ export interface Member {
 export type Mark = "P" | "A";
 /** Marcações de um domingo: id do membro -> P/A. Ausência de chave = "não sei". */
 export type Marks = Record<string, Mark>;
+
+/** Quem estava presente mas não está na lista da ala. */
+export type VisitorKind = "conhecendo" | "outra_estaca" | "outra_ala" | "outro";
+export interface Visitor {
+  name: string;
+  kind: VisitorKind;
+  /** Só para "outra_ala": ala de origem e membro na lista de lá. */
+  homeWardId?: WardId;
+  memberId?: string;
+}
+export const VISITOR_KINDS: { id: VisitorKind; label: string }[] = [
+  { id: "conhecendo", label: "Conhecendo a igreja" },
+  { id: "outra_estaca", label: "De outra estaca" },
+  { id: "outra_ala", label: "De outra ala" },
+  { id: "outro", label: "Outro" },
+];
+export const visitorKindLabel = (k: VisitorKind) => VISITOR_KINDS.find((x) => x.id === k)?.label ?? k;
