@@ -50,7 +50,19 @@ export default function ChamadaPage({ params, embedded = false, ward, date: kept
     if (!wardId || !source) return;
     let live = true;
     setVisitors([]);
-    source.visitors(wardId, [date]).then((r) => live && setVisitors(r[date] ?? [])).catch(() => undefined);
+    // Versões anteriores guardavam os visitantes só no aparelho até o Salvar: grava o que tiver ficado para trás.
+    const oldKey = `freq:rascunho-visitantes:${wardId}|${date}`;
+    let old: Visitor[] | null = null;
+    try {
+      old = JSON.parse(localStorage.getItem(oldKey) ?? "null");
+    } catch {
+      old = null;
+    }
+    if (Array.isArray(old) && old.length > 0) {
+      setVisitors(old);
+      setDirty(true);
+      source.saveVisitors(wardId, date, old).then(() => localStorage.removeItem(oldKey)).catch(() => undefined);
+    } else source.visitors(wardId, [date]).then((r) => live && setVisitors(r[date] ?? [])).catch(() => undefined);
     return () => {
       live = false;
     };
@@ -75,10 +87,11 @@ export default function ChamadaPage({ params, embedded = false, ward, date: kept
     let a = 0;
     for (const m of members) {
       if (marks[m.id] === "P") p++;
-      else if (marks[m.id] === "A") a++;
+      // Quem foi em outra ala não esteve nesta: entra nos ausentes, identificado em azul.
+      else if (marks[m.id] === "A" || away[date]?.[m.id]) a++;
     }
     return { p, a, pend: members.length - p - a, total: members.length };
-  }, [members, marks]);
+  }, [members, marks, away, date]);
 
   if (!wardId) {
     return (
@@ -118,7 +131,7 @@ export default function ChamadaPage({ params, embedded = false, ward, date: kept
   const markRestAbsent = () => {
     const next = { ...marks };
     members.forEach((m) => {
-      if (!next[m.id]) next[m.id] = "A";
+      if (!next[m.id] && !away[date]?.[m.id]) next[m.id] = "A";
     });
     update(next);
   };
@@ -134,7 +147,10 @@ export default function ChamadaPage({ params, embedded = false, ward, date: kept
     .map((m) => ({ ...m, s: marks[m.id] as Status, freq: frequent.has(m.id) }))
     .sort((a, b) => Number(b.freq) - Number(a.freq) || a.name.localeCompare(b.name, "pt-BR"))
     .filter((x) => !q || normalize(x.name).includes(q))
-    .filter((x) => filter === "todos" || (filter === "pendentes" ? x.s === undefined : x.s === filter));
+    .filter((x) => {
+      const out = x.s !== "P" && !!away[date]?.[x.id];
+      return filter === "todos" || (filter === "pendentes" ? x.s === undefined && !out : filter === "A" ? x.s === "A" || out : x.s === "P");
+    });
 
   const isSaved = !dirty && (saved || !!sheets[date]);
 

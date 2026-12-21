@@ -69,7 +69,7 @@ export default function MembersPage({ params }: { params: URLSearchParams }) {
   const count = {
     vieram: rows.filter((r) => r.status === "P").length,
     outra: rows.filter((r) => r.status === "V").length,
-    faltaram: rows.filter((r) => r.status === "A").length,
+    faltaram: rows.filter((r) => r.status === "A" || r.status === "V").length,
     naosei: rows.filter((r) => r.status === undefined).length,
     semanas: rows.filter((r) => r.absentStreak >= 3).length,
   };
@@ -77,7 +77,7 @@ export default function MembersPage({ params }: { params: URLSearchParams }) {
   const list = rows
     .filter((r) => !q || normalize(r.name).includes(q))
     .filter((r) =>
-      filter === "todos" ? true : filter === "vieram" ? r.status === "P" : filter === "outra" ? r.status === "V" : filter === "faltaram" ? r.status === "A" : filter === "naosei" ? r.status === undefined : r.absentStreak >= 3,
+      filter === "todos" ? true : filter === "vieram" ? r.status === "P" : filter === "outra" ? r.status === "V" : filter === "faltaram" ? r.status === "A" || r.status === "V" : filter === "naosei" ? r.status === undefined : r.absentStreak >= 3,
     )
     .sort((a, b) => (filter === "semanas" ? b.absentStreak - a.absentStreak : 0) || a.name.localeCompare(b.name, "pt-BR"));
 
