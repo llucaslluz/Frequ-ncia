@@ -48,6 +48,10 @@ export interface PersonMonth {
   history: boolean[];
   present: number;
   group: PeopleGroup;
+  /** Um item por domingo com chamada: "P" presente, "A" ausente, null = ninguém marcou. */
+  marks: ("P" | "A" | null)[];
+  /** Domingos em que foi marcado ausente. */
+  absent: number;
 }
 
 /**
@@ -59,10 +63,12 @@ export function peopleByAttendance(members: Member[], sheets: Record<string, Mar
   const done = sundays.filter((d) => sheets[d]);
   if (done.length === 0) return null;
   const people = members.map(({ id, name }) => {
-    const history = done.map((d) => sheets[d][id] === "P");
+    const marks = done.map((d) => { const v = sheets[d][id]; return v === "P" || v === "A" ? v : null; });
+    const history = marks.map((m) => m === "P");
     const present = history.filter(Boolean).length;
+    const absent = marks.filter((m) => m === "A").length;
     const group: PeopleGroup = present === done.length ? "sempre" : present === 0 ? "nenhum" : "rodizio";
-    return { id, name, history, present, group };
+    return { id, name, history, present, group, marks, absent };
   });
   return { sundays: done, people };
 }

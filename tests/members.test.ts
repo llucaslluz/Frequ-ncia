@@ -38,3 +38,18 @@ describe("peopleByAttendance", () => {
     expect(peopleByAttendance(members, {}, ["2026-12-06"])).toBeNull();
   });
 });
+
+describe("não vieram: ausentes x pendentes", () => {
+  it("separa quem foi marcado ausente de quem nunca foi marcado", () => {
+    const members = [{ id: "a", name: "Ana" }, { id: "b", name: "Bia" }, { id: "c", name: "Caio" }] as never;
+    const sheets = { "2026-12-06": { a: "A", c: "P" }, "2026-12-13": { c: "P" } } as never;
+    const r = peopleByAttendance(members, sheets, ["2026-12-06", "2026-12-13"])!;
+    const by = Object.fromEntries(r.people.map((p) => [p.id, p]));
+    expect(by.a.group).toBe("nenhum");
+    expect(by.a.absent).toBe(1);
+    expect(by.a.marks).toEqual(["A", null]);
+    expect(by.b.group).toBe("nenhum");
+    expect(by.b.absent).toBe(0);
+    expect(by.c.group).toBe("sempre");
+  });
+});

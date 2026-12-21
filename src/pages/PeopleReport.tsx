@@ -26,6 +26,7 @@ export default function PeopleReport() {
   const [month, setMonth] = useState(monthsList[0]);
   const [group, setGroup] = useState<PeopleGroup>("rodizio");
   const [times, setTimes] = useState<number | null>(null);
+  const [missing, setMissing] = useState<"todos" | "ausentes" | "pendentes">("todos");
   const [query, setQuery] = useState("");
   const sundays = useMemo(() => sundaysInMonth(month).filter((d) => d <= today), [month, today]);
   const { members, sheets, loading, error } = useNames(wardId, sundays);
@@ -37,7 +38,14 @@ export default function PeopleReport() {
   const q = normalizeName(query);
   const list = (data?.people ?? [])
     .filter((p) => p.group === group && (group !== "rodizio" || times === null || p.present === times) && (!q || normalizeName(p.name).includes(q)))
-    .sort((a, b) => b.present - a.present || a.name.localeCompare(b.name, "pt-BR"));
+    .filter((p) => group !== "nenhum" || missing === "todos" || (missing === "ausentes" ? p.absent > 0 : p.absent === 0))
+    .sort((a, b) => b.present - a.present || b.absent - a.absent || a.name.localeCompare(b.name, "pt-BR"));
+  const none = (data?.people ?? []).filter((p) => p.group === "nenhum");
+  const missingOptions = [
+    { id: "todos" as const, label: "Todos", n: none.length },
+    { id: "ausentes" as const, label: "Ausentes", n: none.filter((p) => p.absent > 0).length },
+    { id: "pendentes" as const, label: "Pendentes", n: none.length - none.filter((p) => p.absent > 0).length },
+  ];
   const timesOptions = data ? Array.from({ length: Math.max(0, data.sundays.length - 1) }, (_, i) => data.sundays.length - 1 - i) : [];
 
   return (
@@ -103,6 +111,16 @@ export default function PeopleReport() {
             </div>
           )}
 
+          {group === "nenhum" && (
+            <div className="flex gap-2">
+              {missingOptions.map((o) => (
+                <button key={o.id} aria-pressed={missing === o.id} className={missing === o.id ? "chip-on" : "chip-off"} onClick={() => setMissing(o.id)}>
+                  {o.label} · {o.n}
+                </button>
+              ))}
+            </div>
+          )}
+
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
             <input className="input pl-10" placeholder="Pesquisar nome…" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Pesquisar nome" />
@@ -115,7 +133,7 @@ export default function PeopleReport() {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium text-slate-800">{p.name}</span>
                   <span className="mt-1 flex gap-1" aria-hidden="true">
-                    {p.history.map((h, i) => <span key={i} className={`h-2.5 w-2.5 rounded-full ${h ? "bg-emerald-500" : "bg-slate-200"}`} />)}
+                    {p.marks.map((m, i) => <span key={i} className={`h-2.5 w-2.5 rounded-full ${m === "P" ? "bg-emerald-500" : m === "A" ? "bg-red-400" : "bg-slate-200"}`} />)}
                   </span>
                 </span>
                 <span className="shrink-0 text-sm font-semibold text-slate-500">{p.present} de {data.sundays.length}</span>

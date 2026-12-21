@@ -258,7 +258,7 @@ export default function ChamadaPage({ params, embedded = false }: { params: URLS
               })}
             </ul>
 
-            <div className="mt-4 space-y-2 pb-20">
+            <div className="mt-4 space-y-2 pb-28">
               {counts.pend > 0 && (
                 <button className="btn-secondary w-full" onClick={markRestAbsent}>Marcar os {counts.pend} pendentes como ausentes</button>
               )}
@@ -270,7 +270,7 @@ export default function ChamadaPage({ params, embedded = false }: { params: URLS
           </div>
 
           {/* Sempre à mão, mesmo com a lista longa. */}
-          <div className="fixed inset-x-0 bottom-[5.5rem] z-30 mx-auto max-w-3xl px-4">
+          <div className="fixed inset-x-0 z-30 mx-auto max-w-3xl px-4" style={{ bottom: "calc(5.5rem + env(safe-area-inset-bottom, 0px))" }}>
             <button className={`flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-base font-semibold shadow-lg ${isSaved ? "border border-emerald-200 bg-white text-emerald-700" : "bg-petrol-600 text-white active:bg-petrol-700"}`} disabled={busy || isSaved} onClick={finish}>
               <Check className="h-5 w-5" /> {isSaved ? `Salvo · ${counts.p} presentes` : `Salvar · ${counts.p} presentes`}
             </button>
