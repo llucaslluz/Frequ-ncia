@@ -104,6 +104,7 @@ export default function SettingsPage() {
         )}
 
         {mode === "prod" && canManageUsers(user) && source instanceof ApiSource && <UsersCard api={source} />}
+        {mode === "prod" && canManageUsers(user) && source instanceof ApiSource && <ResetCard api={source} />}
 
         <section className="card px-5">
         <Details title="Instalar no celular">
@@ -130,6 +131,30 @@ export default function SettingsPage() {
         <p className="pb-4 text-center text-xs text-slate-400">Frequência v0.1 · Estaca Pirituba</p>
       </div>
     </div>
+  );
+}
+
+function ResetCard({ api }: { api: ApiSource }) {
+  const { toast, refresh } = useApp();
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    if (!confirm("Apagar TODOS os lançamentos, chamadas por nome e visitantes de todas as alas?\n\nAs listas de membros e os usuários continuam.\n\nNão dá para desfazer.")) return;
+    setBusy(true);
+    try {
+      await api.resetData();
+      await refresh();
+      toast("Dados apagados. Pode começar de novo.");
+    } catch (e) {
+      toast((e as Error).message, "erro");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card title="Recomeçar os testes">
+      <p className="text-sm text-slate-600">Apaga lançamentos, chamadas e visitantes de todas as alas. Mantém as listas de membros e os usuários.</p>
+      <button className="btn-danger mt-3 w-full" disabled={busy} onClick={run}><Trash2 className="h-5 w-5" /> Apagar lançamentos e chamadas</button>
+    </Card>
   );
 }
 

@@ -220,6 +220,14 @@ export async function handleApi(req: Request, env: Env, deps: Deps = {}): Promis
     return json({ ok: true });
   }
 
+  if (path === "/reset" && method === "POST") {
+    // Recomeçar os testes: só o administrador, e só com a confirmação explícita.
+    if (!canManageUsers(user)) return err(403, "Somente o administrador pode apagar os dados.");
+    const b = await readJson<{ confirm?: string }>(req);
+    if (b?.confirm !== "APAGAR") return err(400, "Confirmação ausente.");
+    await names.resetData();
+    return json({ ok: true });
+  }
   if (path === "/members/search" && method === "GET") {
     // Para marcar um membro de outra ala que veio visitar: só nomes que combinam com o que foi digitado.
     const ward = url.searchParams.get("ward");

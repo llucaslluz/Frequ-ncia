@@ -167,3 +167,20 @@ describe("visitantes e membros em outra ala", () => {
     expect(await j(call(SEC, "GET", `/visitors?ward=jaragua&from=${SUN}&to=${SUN}`))).toEqual([]);
   });
 });
+
+describe("recomeçar os testes", () => {
+  it("só o administrador apaga, com confirmação; nomes e usuários ficam", async () => {
+    await call(SEC, "POST", "/members", { wardId: "jaragua", names: ["Ana Souza"] });
+    const id = (await j(call(SEC, "GET", "/members?ward=jaragua")))[0].id;
+    await call(SEC, "PUT", "/marks", { wardId: "jaragua", date: "2026-12-13", marks: { [id]: "P" } });
+    await call(SEC, "PUT", "/visitors", { wardId: "jaragua", date: "2026-12-13", visitors: [{ name: "Pedro", kind: "outro" }] });
+    await call(SEC, "PUT", "/meetings", { wardId: "jaragua", date: "2026-12-13", attendance: 2, baptisms: 0, notes: "" });
+    expect((await call(SEC, "POST", "/reset", { confirm: "APAGAR" })).status).toBe(403);
+    expect((await call("admin@x.com", "POST", "/reset", {})).status).toBe(400);
+    expect((await call("admin@x.com", "POST", "/reset", { confirm: "APAGAR" })).status).toBe(200);
+    const n = (t: string) => (raw.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get() as { n: number }).n;
+    expect(["meetings", "attendance_marks", "visitors", "regularity", "audit_log"].map(n)).toEqual([0, 0, 0, 0, 0]);
+    expect(n("members")).toBe(1);
+    expect(n("users")).toBe(5);
+  });
+});

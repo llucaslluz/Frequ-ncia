@@ -314,6 +314,16 @@ export class ApiSource implements DataSource {
     return Object.fromEntries(Object.entries(out).filter(([d]) => dates.includes(d)));
   }
 
+  /** Apaga lançamentos, chamadas e visitantes de todas as alas (mantém nomes e usuários) e limpa as cópias locais. */
+  async resetData(): Promise<void> {
+    await this.req("/reset", { method: "POST", body: JSON.stringify({ confirm: "APAGAR" }) });
+    const drop: string[] = [];
+    for (let i = 0; i < this.storage.length; i++) {
+      const k = this.storage.key(i) ?? "";
+      if (k === CACHE_KEY || k === OUTBOX_KEY || /^freq:prod:(marks|visitors|away2?):/.test(k) || k.startsWith("freq:rascunho")) drop.push(k);
+    }
+    drop.forEach((k) => this.storage.removeItem(k));
+  }
   async users(): Promise<User[]> {
     return this.req<User[]>("/users");
   }

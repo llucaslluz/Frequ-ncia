@@ -291,6 +291,10 @@ export class NamesRepo {
     const { results } = await this.db.prepare("SELECT id, name, ward_id FROM members WHERE ward_id != ?").bind(wardId).all<{ id: string; name: string; ward_id: string }>();
     return results;
   }
+  /** Apaga todos os lançamentos, chamadas e visitantes. Mantém as listas de membros e os usuários. */
+  async resetData(): Promise<void> {
+    await this.db.batch(["attendance_marks", "visitors", "meetings", "regularity", "audit_log"].map((t) => this.db.prepare(`DELETE FROM ${t}`)));
+  }
   async purge(cutoff: string): Promise<number> {
     const [r] = await this.db.batch([
       this.db.prepare("DELETE FROM attendance_marks WHERE date < ?").bind(cutoff),
