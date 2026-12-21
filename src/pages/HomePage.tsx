@@ -127,7 +127,10 @@ export default function HomePage() {
                           {c < 0 ? <ArrowDownRight className="h-4 w-4" /> : <ArrowUpRight className="h-4 w-4" />}
                         </span>
                       )}
-                      <span className={`w-14 text-right text-lg font-bold ${last ? "text-navy-700" : "text-amber-500"}`}>{last ? fmt(last.attendance) : "—"}</span>
+                      <span className={`text-right text-lg font-bold leading-tight ${last ? "text-navy-700" : "text-amber-500"}`}>
+                        {last ? fmt(last.attendance) : "—"}
+                        {last && last.nameCount != null && <span className="block text-[11px] font-medium text-sky-700">{last.counted === false ? "por nome" : `${fmt(last.nameCount)} por nome`}</span>}
+                      </span>
                       <ChevronRight className="h-4 w-4 text-slate-300" />
                     </button>
                   </li>

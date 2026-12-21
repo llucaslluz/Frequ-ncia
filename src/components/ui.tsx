@@ -183,3 +183,22 @@ export const fmt = (n: number | null | undefined, digits = 0) =>
 
 export const fmtPct = (n: number | null | undefined, signed = false) =>
   n === null || n === undefined ? "—" : `${signed && n > 0 ? "+" : ""}${n.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`;
+
+/**
+ * Os dois totais de um domingo: a contagem (número principal) e o total da chamada por nome.
+ * Sem contagem, o número é o da chamada e leva a etiqueta "por nome".
+ */
+export function Totals({ r, big = false }: { r: { attendance: number; nameCount?: number | null; counted?: boolean }; big?: boolean }) {
+  const hasNames = r.nameCount != null;
+  const onlyNames = r.counted === false;
+  return (
+    <span className="text-right leading-tight">
+      <span className={`block font-bold text-navy-700 ${big ? "text-5xl" : "text-xl"}`}>{fmt(r.attendance)}</span>
+      {hasNames && (
+        <span className={`block font-medium ${big ? "mt-1 text-sm" : "text-[11px]"} ${onlyNames ? "text-sky-700" : "text-slate-500"}`}>
+          {onlyNames ? "por nome" : <>contagem · <span className="text-sky-700">{fmt(r.nameCount)} por nome</span></>}
+        </span>
+      )}
+    </span>
+  );
+}

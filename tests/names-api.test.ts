@@ -1,3 +1,5 @@
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
 // @vitest-environment node
 import { beforeEach, describe, expect, it } from "vitest";
 import { handleApi, runRetention } from "../worker/src/api";
@@ -197,5 +199,66 @@ describe("importação de lançamentos", () => {
     expect(a.created + a.skipped).toBe(2);
     const b = await j(call("admin@x.com", "POST", "/meetings/import", { rows }));
     expect(b).toEqual({ created: 0, skipped: 2 });
+  });
+});
+
+describe("contagem e total por nome", () => {
+  const meeting = async () => (await j(call(SEC, "GET", "/meetings?ward=jaragua&from=2026-12-01&to=2026-12-20"))).find((m: { date: string }) => m.date === "2026-12-13");
+
+  it("a chamada por nome não substitui a contagem; os dois totais ficam guardados", async () => {
+    await call(SEC, "POST", "/members", { wardId: "jaragua", names: ["Ana Souza", "Bruno Lima"] });
+    const [ana, bruno] = await j(call(SEC, "GET", "/members?ward=jaragua"));
+    expect((await call(SEC, "PUT", "/meetings", { wardId: "jaragua", date: "2026-12-13", attendance: 83, baptisms: 0 })).status).toBe(201);
+    await call(SEC, "PUT", "/marks", { wardId: "jaragua", date: "2026-12-13", marks: { [ana.id]: "P", [bruno.id]: "P" } });
+    expect(await meeting()).toMatchObject({ attendance: 83, nameCount: 2, counted: true });
+    await call(SEC, "PUT", "/visitors", { wardId: "jaragua", date: "2026-12-13", visitors: [{ name: "Marcos Oliveira", kind: "conhecendo" }] });
+    expect(await meeting()).toMatchObject({ attendance: 83, nameCount: 3, counted: true });
+  });
+
+  it("sem contagem, vale o total por nome até a contagem ser lançada (sem pedir motivo)", async () => {
+    await call(SEC, "POST", "/members", { wardId: "jaragua", names: ["Ana Souza"] });
+    const [ana] = await j(call(SEC, "GET", "/members?ward=jaragua"));
+    await call(SEC, "PUT", "/visitors", { wardId: "jaragua", date: "2026-12-13", visitors: [{ name: "Marcos Oliveira", kind: "conhecendo" }] });
+    expect(await meeting()).toBeUndefined();
+    await call(SEC, "PUT", "/marks", { wardId: "jaragua", date: "2026-12-13", marks: { [ana.id]: "P" } });
+    expect(await meeting()).toMatchObject({ attendance: 2, nameCount: 2, counted: false });
+    expect((await call(SEC, "PUT", "/meetings", { wardId: "jaragua", date: "2026-12-13", attendance: 90, baptisms: 0 })).status).toBe(200);
+    expect(await meeting()).toMatchObject({ attendance: 90, nameCount: 2, counted: true });
+    expect((await call(SEC, "PUT", "/meetings", { wardId: "jaragua", date: "2026-12-13", attendance: 91, baptisms: 0 })).status).toBe(409);
+  });
+
+  it("a importação preenche a contagem de domingo que só tinha chamada", async () => {
+    await call(SEC, "POST", "/members", { wardId: "jaragua", names: ["Ana Souza"] });
+    const [ana] = await j(call(SEC, "GET", "/members?ward=jaragua"));
+    await call(SEC, "PUT", "/marks", { wardId: "jaragua", date: "2026-12-13", marks: { [ana.id]: "P" } });
+    const r = await j(call("admin@x.com", "POST", "/meetings/import", { rows: [{ wardId: "jaragua", date: "2026-12-13", attendance: 117 }] }));
+    expect(r).toEqual({ created: 1, skipped: 0 });
+    expect(await meeting()).toMatchObject({ attendance: 117, nameCount: 1, counted: true });
+  });
+});
+
+describe("migração 0004: recupera contagens substituídas pela chamada", () => {
+  it("volta a contagem anterior e guarda o valor da chamada como total por nome", () => {
+    const db = new DatabaseSync(":memory:");
+    const sql = (f: string) => readFileSync(new URL(`../db/migrations/${f}`, import.meta.url), "utf8");
+    for (const f of ["0001_init.sql", "0002_members.sql", "0003_visitors.sql"]) db.exec(sql(f));
+    const X = "Atualizado pela chamada por nome";
+    db.exec(`INSERT INTO meetings (id, ward_id, date, attendance, updated_by) VALUES
+      ('m1','sao-domingos','2026-12-20',2,'a'), ('m2','sao-domingos','2026-12-13',83,'a'), ('m3','sao-domingos','2026-11-29',71,'a');
+      INSERT INTO audit_log (id, at, user_email, action, ward_id, date, before, after, reason) VALUES
+      ('1','2026-12-21T10:00:00Z','a','criar','sao-domingos','2026-12-20',NULL,'{"attendance":75}',''),
+      ('2','2026-12-21T12:00:00Z','a','corrigir','sao-domingos','2026-12-20','{"attendance":75,"baptisms":0}','{"attendance":1}','${X}'),
+      ('3','2026-12-21T12:05:00Z','a','corrigir','sao-domingos','2026-12-20','{"attendance":1,"baptisms":0}','{"attendance":2}','${X}'),
+      ('4','2026-12-21T10:00:00Z','a','criar','sao-domingos','2026-12-13',NULL,'{"attendance":83}',''),
+      ('5','2026-12-21T10:00:00Z','a','criar','sao-domingos','2026-11-29',NULL,'{"attendance":3}',''),
+      ('6','2026-12-21T12:00:00Z','a','corrigir','sao-domingos','2026-11-29','{"attendance":3}','{"attendance":5}','${X}'),
+      ('7','2026-12-21T13:00:00Z','a','corrigir','sao-domingos','2026-11-29','{"attendance":5}','{"attendance":71}','Contei errado')`);
+    db.exec(sql("0004_name_count.sql"));
+    const rows = db.prepare("SELECT id, attendance, name_count, counted FROM meetings ORDER BY id").all();
+    expect(rows).toEqual([
+      { id: "m1", attendance: 75, name_count: 2, counted: 1 },
+      { id: "m2", attendance: 83, name_count: null, counted: 1 },
+      { id: "m3", attendance: 71, name_count: null, counted: 1 },
+    ]);
   });
 });

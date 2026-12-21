@@ -91,6 +91,12 @@ export class DemoSource implements DataSource {
     const st = this.store.get();
     const existing = st.meetings.find((m) => m.wardId === input.wardId && m.date === input.date);
     const now = new Date().toISOString();
+    if (existing && existing.counted === false && !opts.reason?.trim()) {
+      // Só havia a chamada por nome: esta é a primeira contagem do domingo.
+      Object.assign(existing, { attendance: input.attendance, baptisms: input.baptisms, notes: input.notes ?? "", counted: true, version: existing.version + 1, updatedAt: now, updatedBy: this.user.email });
+      this.store.persist();
+      return { ...existing };
+    }
     if (existing) {
       if (opts.expectedVersion === undefined) throw new DuplicateError(existing);
       if (opts.expectedVersion !== existing.version) throw new ConflictError();
@@ -100,6 +106,7 @@ export class DemoSource implements DataSource {
         attendance: input.attendance,
         baptisms: input.baptisms,
         notes: input.notes ?? "",
+        counted: true,
         version: existing.version + 1,
         updatedAt: now,
         updatedBy: this.user.email,
@@ -223,10 +230,27 @@ export class DemoSource implements DataSource {
     }
     return out;
   }
+  /** Total por nome (presentes marcados + visitantes), sem tocar na contagem. */
+  private syncNameCount(wardId: WardId, date: string, create: boolean) {
+    const st = this.store.get();
+    const sheet = st.chamadas[`${wardId}|${date}`] ?? {};
+    const n = Object.values(sheet).filter((v) => v === "P").length + (st.visitantes?.[`${wardId}|${date}`]?.length ?? 0);
+    const m = st.meetings.find((x) => x.wardId === wardId && x.date === date);
+    const now = new Date().toISOString();
+    if (m) {
+      if (!create && m.nameCount == null) return;
+      m.nameCount = n;
+      if (m.counted === false) m.attendance = n;
+      m.version += 1;
+    } else if (create) {
+      st.meetings.push({ id: `${wardId}|${date}`, wardId, date, attendance: n, baptisms: 0, notes: "", version: 1, updatedAt: now, updatedBy: this.user.email, nameCount: n, counted: false });
+    }
+  }
   async saveMarks(wardId: WardId, date: string, marks: Marks) {
     this.names(wardId);
     if (!canWrite(this.user, wardId)) throw new PermissionError();
     this.store.get().chamadas[`${wardId}|${date}`] = Object.fromEntries(Object.entries(marks).map(([k, v]) => [Number(k), v]));
+    this.syncNameCount(wardId, date, true);
     this.store.persist();
   }
   async visitors(wardId: WardId, dates: string[]): Promise<Record<string, Visitor[]>> {
@@ -239,6 +263,7 @@ export class DemoSource implements DataSource {
     if (!canWrite(this.user, wardId)) throw new PermissionError();
     const st = this.store.get();
     (st.visitantes ??= {})[`${wardId}|${date}`] = list;
+    this.syncNameCount(wardId, date, false);
     this.store.persist();
   }
   async searchMembers(wardId: WardId, query: string) {

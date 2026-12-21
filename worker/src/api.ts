@@ -92,12 +92,17 @@ export async function handleApi(req: Request, env: Env, deps: Deps = {}): Promis
       const created = await repo.insertMeeting({ wardId, date: body.date, ...data }, user.email);
       if (created) return json(created, 201);
       const existing = await repo.meeting(wardId, body.date);
+      // Só havia a chamada por nome: esta é a primeira contagem do domingo, não uma correção.
+      if (existing && existing.counted === false) {
+        const first = await repo.updateMeeting(existing, data, existing.version, user.email, "Contagem lançada");
+        if (first) return json(first);
+      }
       return json({ error: "Já existe um lançamento para esta ala neste domingo.", existing }, 409);
     }
-    const reason = String(body.reason ?? "").trim().slice(0, 200);
-    if (!reason) return json({ errors: ["Informe o motivo da correção."] }, 400);
     const existing = await repo.meeting(wardId, body.date);
     if (!existing) return err(404, "Lançamento não encontrado.");
+    const reason = String(body.reason ?? "").trim().slice(0, 200) || (existing.counted === false ? "Contagem lançada" : "");
+    if (!reason) return json({ errors: ["Informe o motivo da correção."] }, 400);
     const updated = await repo.updateMeeting(existing, data, Number(body.expectedVersion), user.email, reason);
     if (!updated) return err(409, "Este lançamento foi alterado por outra pessoa.");
     return json(updated);
@@ -217,6 +222,7 @@ export async function handleApi(req: Request, env: Env, deps: Deps = {}): Promis
     const entries = Object.entries(b.marks);
     if (entries.length > 3000 || entries.some(([, v]) => v !== "P" && v !== "A")) return json({ errors: ["Marcações inválidas."] }, 400);
     await names.saveMarks(b.wardId, b.date, b.marks as Record<string, "P" | "A">, user.email);
+    await names.syncNameCount(b.wardId, b.date, user.email, true);
     return json({ ok: true });
   }
 
@@ -236,6 +242,11 @@ export async function handleApi(req: Request, env: Env, deps: Deps = {}): Promis
     for (const r of rows) {
       const m = await repo.insertMeeting({ wardId: r.wardId as never, date: r.date, attendance: r.attendance, baptisms: 0, notes: "" }, user.email);
       if (m) created++;
+      else {
+        // Domingo que só tinha a chamada por nome recebe a contagem importada.
+        const ex = await repo.meeting(r.wardId as never, r.date);
+        if (ex && ex.counted === false && (await repo.updateMeeting(ex, { attendance: r.attendance, baptisms: ex.baptisms, notes: ex.notes }, ex.version, user.email, "Contagem importada"))) created++;
+      }
     }
     return json({ created, skipped: rows.length - created });
   }
@@ -287,6 +298,7 @@ export async function handleApi(req: Request, env: Env, deps: Deps = {}): Promis
     const ok = (v: (typeof list)[number]) => (v.kind === "outra_ala" ? !!v.memberId : v.name.length >= 2 && kinds.includes(v.kind));
     if (list.length > 300 || !list.every(ok)) return json({ errors: ["Visitantes inválidos."] }, 400);
     await names.saveVisitors(b.wardId, b.date, list, user.email);
+    await names.syncNameCount(b.wardId, b.date, user.email, false);
     return json({ ok: true });
   }
 

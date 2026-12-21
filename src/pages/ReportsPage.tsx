@@ -102,6 +102,8 @@ function NumbersReport({ tab = "numeros", tabs }: { tab?: "pessoas" | "numeros";
     .filter((d) => d.wards === wards.length)
     .map((d) => ({ label: formatDayMonth(d.date), presentes: d.attendance }));
 
+  const byName = inRange(m, from, to, wards).filter((r) => r.nameCount != null).sort((a, b) => b.date.localeCompare(a.date) || a.wardId.localeCompare(b.wardId));
+
   const monthsForChart = nMonths >= 3 ? months : monthsBetween(addMonths(toMonth, -11), toMonth);
   const monthChart = monthlySeries(m, monthsForChart, wards).map((p) => ({
     label: formatMonthShort(p.month),
@@ -170,8 +172,8 @@ function NumbersReport({ tab = "numeros", tabs }: { tab?: "pessoas" | "numeros";
     sections.push({
       title: "Domingos do período",
       table: {
-        head: ["Data", "Ala", "Presentes", "Batismos"],
-        body: inRange(m, from, to, wards).sort((a, b) => a.date.localeCompare(b.date)).map((r) => [formatDateBR(r.date), wardName(r.wardId), r.attendance, r.baptisms]),
+        head: ["Data", "Ala", "Contagem", "Por nome", "Batismos"],
+        body: inRange(m, from, to, wards).sort((a, b) => a.date.localeCompare(b.date)).map((r) => [formatDateBR(r.date), wardName(r.wardId), r.counted === false ? "—" : r.attendance, r.nameCount ?? "—", r.baptisms]),
       },
     });
     exportPDF(`relatorio_${scope}_${fromMonth}_${toMonth}.pdf`, `Relatório de frequência · ${scopeName}`, `Período: ${periodLabel}${mode === "demo" ? " · DADOS FICTÍCIOS (demonstração)" : ""}`, sections).catch((e) =>
@@ -315,6 +317,26 @@ function NumbersReport({ tab = "numeros", tabs }: { tab?: "pessoas" | "numeros";
             <Details title="Maior e menor domingo" summary={`${fmt(summary.highest.attendance)} e ${fmt(summary.lowest?.attendance)}`}>
               <p className="text-sm">Maior: <b>{fmt(summary.highest.attendance)}</b> em {formatDateBR(summary.highest.date)}</p>
               <p className="text-sm">Menor: <b>{fmt(summary.lowest?.attendance)}</b> em {summary.lowest && formatDateBR(summary.lowest.date)}</p>
+            </Details>
+          )}
+
+          {byName.length > 0 && (
+            <Details title="Contagem e por nome" summary={`${byName.length} ${byName.length === 1 ? "domingo" : "domingos"} com chamada por nome`}>
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-xs text-slate-500"><th className="py-1 font-medium">Domingo</th><th className="font-medium">Ala</th><th className="text-right font-medium">Contagem</th><th className="text-right font-medium">Por nome</th></tr>
+                </thead>
+                <tbody>
+                  {byName.map((r) => (
+                    <tr key={r.id} className="border-t border-slate-100">
+                      <td className="py-1.5">{formatDayMonth(r.date)}</td>
+                      <td>{wardName(r.wardId)}</td>
+                      <td className="text-right font-semibold text-navy-700">{r.counted === false ? "—" : fmt(r.attendance)}</td>
+                      <td className="text-right font-semibold text-sky-700">{fmt(r.nameCount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </Details>
           )}
 

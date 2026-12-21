@@ -30,6 +30,10 @@ export interface MeetingRecord {
   version: number;
   updatedAt: string;
   updatedBy: string;
+  /** Total da chamada por nome (presentes marcados + visitantes); null se não houve chamada. */
+  nameCount?: number | null;
+  /** Falso quando ainda não houve contagem: attendance repete o total por nome. */
+  counted?: boolean;
   /** Verdadeiro enquanto o lançamento aguarda sincronização (modo offline). */
   pending?: boolean;
 }

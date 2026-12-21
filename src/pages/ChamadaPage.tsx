@@ -7,7 +7,6 @@ import type { Marks, Visitor, WardId } from "../../shared/types";
 import { WARDS, wardName, wardNames } from "../../shared/wards";
 import { InfoBox } from "../components/ui";
 import Visitors from "../components/Visitors";
-import { DuplicateError } from "../data/source";
 import { useApp } from "../data/store";
 import { useNames } from "../data/useNames";
 import { navigate } from "../router";
@@ -25,7 +24,7 @@ const draftKey = (w: string, d: string) => `freq:rascunho:${w}|${d}`;
 const FREQUENT_WEEKS = 8;
 
 export default function ChamadaPage({ params, embedded = false, ward, date: keptDate, onWard, onDate }: { params: URLSearchParams; embedded?: boolean; ward?: WardId; date?: string; onWard?(w: WardId): void; onDate?(d: string): void }) {
-  const { mode, user, today, snapshot, saveMeeting, saveRegularity, toast, wards, source } = useApp();
+  const { mode, user, today, snapshot, refresh, saveRegularity, toast, wards, source } = useApp();
   const nameWards = user ? wards.filter((w) => canSeeNames(user, w) && canWrite(user, w)) : [];
   const pWard = ward ?? (params.get("ala") as WardId | null);
   const [wardId, setWardIdRaw] = useState<WardId | undefined>(pWard && nameWards.includes(pWard) ? pWard : nameWards[0]);
@@ -154,6 +153,7 @@ export default function ChamadaPage({ params, embedded = false, ward, date: kept
 
   const isSaved = !dirty && (saved || !!sheets[date]);
 
+  const counted = snapshot.meetings.find((m) => m.wardId === wardId && m.date === date && m.counted !== false);
   const finish = async (list: Visitor[] = visitors) => {
     const total = counts.p + list.length;
     if (!source) return;
@@ -164,17 +164,7 @@ export default function ChamadaPage({ params, embedded = false, ward, date: kept
       localStorage.removeItem(draftKey(wardId, date));
       setDirty(false);
       setSaved(true);
-      const existing = snapshot.meetings.find((m) => m.wardId === wardId && m.date === date);
-      const input = { wardId, date, attendance: total, baptisms: existing?.baptisms ?? 0, notes: existing?.notes ?? "" };
-      const reason = "Atualizado pela chamada por nome";
-      if (!existing || existing.attendance !== total) {
-        try {
-          await saveMeeting(input, existing ? { expectedVersion: existing.version, reason } : undefined);
-        } catch (e) {
-          if (!(e instanceof DuplicateError)) throw e;
-          await saveMeeting(input, { expectedVersion: e.existing.version, reason });
-        }
-      }
+      await refresh();
       // Se todos os domingos do mês têm chamada, apura a regularidade automaticamente.
       const month = monthOf(date);
       const sundays = sundaysInMonth(month);
@@ -325,7 +315,7 @@ export default function ChamadaPage({ params, embedded = false, ward, date: kept
           <div className="fixed inset-x-0 z-30 mx-auto max-w-3xl px-4" style={{ bottom: "calc(5.5rem + env(safe-area-inset-bottom, 0px))" }}>
             {isSaved ? (
               <div className="mx-auto flex w-fit items-center gap-1.5 rounded-full border border-emerald-200 bg-white px-4 py-2 text-sm font-semibold text-emerald-700 shadow">
-                <Check className="h-4 w-4" /> Salvo · {total} presentes
+                <Check className="h-4 w-4" /> Salvo · {total} por nome{counted ? ` · contagem ${counted.attendance}` : ""}
               </div>
             ) : (
               <button className="flex w-full items-center justify-center gap-2 rounded-2xl bg-amber-400 py-4 text-lg font-bold text-navy-900 shadow-xl ring-4 ring-amber-200 active:bg-amber-500" disabled={busy} onClick={() => finish()}>

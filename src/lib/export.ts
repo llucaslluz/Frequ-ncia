@@ -15,8 +15,8 @@ export function toCSV(rows: (string | number | null)[][]): string {
 export function meetingsCSV(records: MeetingRecord[]): string {
   const sorted = [...records].sort((a, b) => a.date.localeCompare(b.date) || wardName(a.wardId).localeCompare(wardName(b.wardId)));
   return toCSV([
-    ["Data", "Ala", "Presentes", "Batismos", "Observação"],
-    ...sorted.map((r) => [formatDateBR(r.date), wardName(r.wardId), r.attendance, r.baptisms, r.notes]),
+    ["Data", "Ala", "Contagem", "Por nome", "Batismos", "Observação"],
+    ...sorted.map((r) => [formatDateBR(r.date), wardName(r.wardId), r.counted === false ? "" : r.attendance, r.nameCount ?? "", r.baptisms, r.notes]),
   ]);
 }
 

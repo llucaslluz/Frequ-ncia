@@ -3,7 +3,7 @@ import type { AuditEntry, MeetingRecord, RegularitySummary, Role, User, WardId }
 
 interface MeetingRow {
   id: string; ward_id: WardId; date: string; attendance: number; baptisms: number; notes: string;
-  version: number; updated_at: string; updated_by: string;
+  version: number; updated_at: string; updated_by: string; name_count?: number | null; counted?: number;
 }
 interface UserRow { id: string; email: string; name: string; role: Role; ward_id: WardId | null; active: number }
 interface RegRow { ward_id: WardId; month: string; sundays: number; distinct_people: number; distribution: string; source: "manual" | "chamada"; updated_at: string; updated_by: string }
@@ -12,6 +12,7 @@ interface AuditRow { id: string; at: string; user_email: string; action: AuditEn
 export const toMeeting = (r: MeetingRow): MeetingRecord => ({
   id: r.id, wardId: r.ward_id, date: r.date, attendance: r.attendance, baptisms: r.baptisms, notes: r.notes,
   version: r.version, updatedAt: r.updated_at, updatedBy: r.updated_by,
+  nameCount: r.name_count ?? null, counted: r.counted !== 0,
 });
 const toUser = (r: UserRow): User => ({ id: r.id, email: r.email, name: r.name, role: r.role, wardId: r.ward_id });
 const toReg = (r: RegRow): RegularitySummary => ({
@@ -99,7 +100,7 @@ export class Repo {
       this.auditIfStmt({ userEmail: by, action: "criar", wardId: m.wardId, date: m.date, before: null, after: JSON.stringify({ attendance: m.attendance, baptisms: m.baptisms }), reason: "" }, id, id),
     ]);
     if (!res.meta.changes) return null;
-    return { id, ...m, version: 1, updatedAt: ts, updatedBy: by };
+    return { id, ...m, version: 1, updatedAt: ts, updatedBy: by, nameCount: null, counted: true };
   }
 
   /** Atualiza com controle de versão (evita sobrescrever a correção de outra pessoa). */
@@ -108,7 +109,7 @@ export class Repo {
     const op = crypto.randomUUID();
     const [res] = await this.db.batch([
       this.db
-        .prepare("UPDATE meetings SET attendance = ?, baptisms = ?, notes = ?, version = version + 1, updated_at = ?, updated_by = ?, last_op = ? WHERE id = ? AND version = ?")
+        .prepare("UPDATE meetings SET attendance = ?, baptisms = ?, notes = ?, counted = 1, version = version + 1, updated_at = ?, updated_by = ?, last_op = ? WHERE id = ? AND version = ?")
         .bind(m.attendance, m.baptisms, m.notes, ts, by, op, existing.id, expectedVersion),
       this.auditIfStmt({
         userEmail: by, action: "corrigir", wardId: existing.wardId, date: existing.date,
@@ -117,7 +118,7 @@ export class Repo {
       }, existing.id, op),
     ]);
     if (!res.meta.changes) return null;
-    return { ...existing, ...m, version: expectedVersion + 1, updatedAt: ts, updatedBy: by };
+    return { ...existing, ...m, counted: true, version: expectedVersion + 1, updatedAt: ts, updatedBy: by };
   }
 
   async deleteMeeting(existing: MeetingRecord, by: string, reason: string) {
@@ -251,6 +252,24 @@ export class NamesRepo {
         )
         .bind(date, ts, by, JSON.stringify(marks), wardId),
     ]);
+  }
+  /**
+   * Recalcula o total por nome do domingo (presentes marcados + visitantes) sem tocar na contagem.
+   * Com create, cria o lançamento quando ainda não existe (sem contagem: attendance repete o total por nome).
+   */
+  async syncNameCount(wardId: WardId, date: string, by: string, create: boolean) {
+    const ts = new Date().toISOString();
+    const n = `((SELECT COUNT(*) FROM attendance_marks WHERE ward_id = ?1 AND date = ?2 AND status = 'P') + (SELECT COUNT(*) FROM visitors WHERE ward_id = ?1 AND date = ?2))`;
+    const sql = create
+      ? `INSERT INTO meetings (id, ward_id, date, attendance, baptisms, notes, version, created_at, updated_at, updated_by, name_count, counted)
+         VALUES (?5, ?1, ?2, ${n}, 0, '', 1, ?3, ?3, ?4, ${n}, 0)
+         ON CONFLICT(ward_id, date) DO UPDATE SET name_count = excluded.name_count,
+           attendance = CASE WHEN meetings.counted = 0 THEN excluded.name_count ELSE meetings.attendance END,
+           version = meetings.version + 1, updated_at = ?3, updated_by = ?4`
+      : `UPDATE meetings SET name_count = ${n}, attendance = CASE WHEN counted = 0 THEN ${n} ELSE attendance END,
+           version = version + 1, updated_at = ?3, updated_by = ?4
+         WHERE ward_id = ?1 AND date = ?2 AND name_count IS NOT NULL AND ?5 IS NOT NULL`;
+    await this.db.prepare(sql).bind(wardId, date, ts, by, crypto.randomUUID()).run();
   }
   async visitors(wardId: WardId, from: string, to: string): Promise<VisitorRow[]> {
     const { results } = await this.db

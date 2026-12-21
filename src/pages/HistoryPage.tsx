@@ -5,7 +5,7 @@ import { canWrite } from "../../shared/permissions";
 import type { AuditEntry, MeetingRecord } from "../../shared/types";
 import { WARDS, wardName } from "../../shared/wards";
 import { CorrectionModal } from "../components/CorrectionModal";
-import { Card, fmt, InfoBox, PageHeader, ScopeSelect } from "../components/ui";
+import { Card, fmt, InfoBox, PageHeader, ScopeSelect, Totals } from "../components/ui";
 import { useApp, useScopeWards } from "../data/store";
 import { navigate } from "../router";
 
@@ -156,7 +156,7 @@ function SundayRow({ date, recs, wards, total, missing, onEdit }: {
           {r.pending && <CloudOff className="inline h-4 w-4 text-slate-400" aria-label="Aguardando envio" />}
           {r.notes && <span className="block truncate text-xs">{r.notes}</span>}
         </span>
-        <span className="text-xl font-bold text-navy-700">{fmt(r.attendance)}</span>
+        <Totals r={r} />
         <Pencil className="h-4 w-4 text-slate-300" />
       </button>
     );
@@ -179,7 +179,12 @@ function SundayRow({ date, recs, wards, total, missing, onEdit }: {
             return (
               <li key={w.id} className="flex items-center justify-between">
                 <span className="text-slate-600">{w.name}</span>
-                {r ? <button className="font-semibold text-navy-700" onClick={() => onEdit(r)}>{fmt(r.attendance)}</button> : <MissingButton wardId={w.id} date={date} compact />}
+                {r ? (
+                  <button className="font-semibold text-navy-700" onClick={() => onEdit(r)}>
+                    {fmt(r.attendance)}
+                    {r.nameCount != null && <span className="ml-1.5 text-xs font-medium text-sky-700">{r.counted === false ? "por nome" : `· ${fmt(r.nameCount)} por nome`}</span>}
+                  </button>
+                ) : <MissingButton wardId={w.id} date={date} compact />}
               </li>
             );
           })}

@@ -129,7 +129,7 @@ function SundayForm({ params, ward, date: keptDate, onWard, onDate }: { params: 
             <div className="label">Domingo</div>
             <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
               {recentSundays.map((d) => {
-                const done = snapshot.meetings.some((m) => m.wardId === wardId && m.date === d);
+                const done = snapshot.meetings.some((m) => m.wardId === wardId && m.date === d && m.counted !== false);
                 return (
                   <button key={d} className={date === d ? "chip-on" : "chip-off"} onClick={() => { setDate(d); setOtherDate(false); }}>
                     {done && <CheckCircle2 className="h-4 w-4" />} {d === today ? "Hoje" : formatDateBR(d).slice(0, 5)}
@@ -156,18 +156,20 @@ function SundayForm({ params, ward, date: keptDate, onWard, onDate }: { params: 
             )}
           </div>
 
-          {existing ? (
+          {existing && existing.counted !== false ? (
             <div className="text-center">
               <p className="flex items-center justify-center gap-2 text-sm font-semibold text-petrol-700">
                 <CheckCircle2 className="h-5 w-5" /> {savedOk ? "Salvo!" : "Já lançado"}
               </p>
               <p className="mt-1 text-5xl font-bold text-navy-700">{fmt(existing.attendance)}</p>
-              <p className="text-sm text-slate-500">presentes{existing.baptisms > 0 ? ` · ${existing.baptisms} batismo(s)` : ""}</p>
+              <p className="text-sm text-slate-500">contagem{existing.baptisms > 0 ? ` · ${existing.baptisms} batismo(s)` : ""}</p>
+              {existing.nameCount != null && <p className="mt-1 text-sm font-semibold text-sky-700">{fmt(existing.nameCount)} por nome</p>}
               <button className="btn-secondary mt-4 w-full" onClick={() => setEditing(existing)}>Corrigir</button>
             </div>
           ) : (
             <>
-              <NumberStepper label="Presentes" value={attendance} onChange={setAttendance} big />
+              <NumberStepper label="Contagem" value={attendance} onChange={setAttendance} big />
+              {existing?.nameCount != null && <p className="-mt-3 text-center text-sm font-semibold text-sky-700">{fmt(existing.nameCount)} por nome</p>}
               {!showExtras ? (
                 <button className="text-sm font-semibold text-petrol-700" onClick={() => setShowExtras(true)}>+ Batismos ou observação</button>
               ) : (
