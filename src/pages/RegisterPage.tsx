@@ -20,6 +20,9 @@ export default function RegisterPage({ params }: { params: URLSearchParams }) {
   const byName = !!user && wards.some((w) => canSeeNames(user, w) && canWrite(user, w));
   const initial: How = params.get("aba") === "regularidade" ? "regularidade" : params.get("modo") === "total" || !byName ? "total" : "nome";
   const [how, setHow] = useState<How>(initial);
+  // A ala e o domingo escolhidos valem para as duas abas.
+  const [sel, setSel] = useState<{ ward?: WardId; date?: string }>({});
+  const keep = { ward: sel.ward, date: sel.date, onWard: (ward: WardId) => setSel((s) => ({ ...s, ward })), onDate: (date: string) => setSel((s) => ({ ...s, date })) };
   const tabs: [How, string][] = byName ? [["nome", "Por nome"], ["total", "Só o total"]] : [["total", "Domingo"], ["regularidade", "Regularidade do mês"]];
   return (
     <div>
@@ -32,7 +35,7 @@ export default function RegisterPage({ params }: { params: URLSearchParams }) {
             </button>
           ))}
         </div>
-        {how === "nome" ? <ChamadaPage params={params} embedded /> : how === "total" ? <SundayForm params={params} /> : <RegularityForm />}
+        {how === "nome" ? <ChamadaPage params={params} embedded {...keep} /> : how === "total" ? <SundayForm params={params} {...keep} /> : <RegularityForm />}
       </div>
     </div>
   );
@@ -57,12 +60,16 @@ function WardPicker({ value, onChange, options }: { value: WardId; onChange(w: W
   );
 }
 
-function SundayForm({ params }: { params: URLSearchParams }) {
+interface Keep { ward?: WardId; date?: string; onWard?(w: WardId): void; onDate?(d: string): void }
+
+function SundayForm({ params, ward, date: keptDate, onWard, onDate }: { params: URLSearchParams } & Keep) {
   const { snapshot, today, saveMeeting, toast, scope } = useApp();
   const writable = useWritableWards();
-  const initialWard = (params.get("ala") as WardId) || (scope !== "estaca" ? scope : writable[0]);
-  const [wardId, setWardId] = useState<WardId>(writable.includes(initialWard) ? initialWard : writable[0]);
-  const [date, setDate] = useState(params.get("data") && isSunday(params.get("data")!) ? params.get("data")! : lastSunday(today));
+  const initialWard = ward || (params.get("ala") as WardId) || (scope !== "estaca" ? scope : writable[0]);
+  const [wardId, setWardIdRaw] = useState<WardId>(writable.includes(initialWard) ? initialWard : writable[0]);
+  const [date, setDateRaw] = useState(keptDate ?? (params.get("data") && isSunday(params.get("data")!) ? params.get("data")! : lastSunday(today)));
+  const setWardId = (w: WardId) => { setWardIdRaw(w); onWard?.(w); };
+  const setDate = (d: string) => { setDateRaw(d); onDate?.(d); };
   const [attendance, setAttendance] = useState(0);
   const [baptisms, setBaptisms] = useState(0);
   const [notes, setNotes] = useState("");

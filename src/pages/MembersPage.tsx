@@ -2,9 +2,10 @@ import { ArrowLeft, Check, Circle, ListChecks, Pencil, Search, Trash2, UserPlus,
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { addDays, formatDateBR, lastSunday } from "../../shared/dates";
 import { canAddNames, canSeeNames } from "../../shared/permissions";
-import type { Member, WardId } from "../../shared/types";
+import type { Member, Visitor, WardId } from "../../shared/types";
 import { WARDS, wardName } from "../../shared/wards";
 import { InfoBox, Modal } from "../components/ui";
+import { visitorTag } from "../components/Visitors";
 import { useApp } from "../data/store";
 import { useNames } from "../data/useNames";
 import { memberRows, type Mark, type MemberRow } from "../lib/members";
@@ -12,7 +13,7 @@ import { parseNames } from "../lib/names";
 import { navigate } from "../router";
 import { normalize } from "./ChamadaPage";
 
-type Filter = "faltaram" | "naosei" | "vieram" | "semanas" | "todos";
+type Filter = "faltaram" | "naosei" | "vieram" | "semanas" | "outra" | "todos";
 const WEEKS = 8;
 
 function Dot({ m }: { m: Mark | null }) {
@@ -29,7 +30,7 @@ function StatusIcon({ s }: { s: Mark }) {
 }
 
 export default function MembersPage({ params }: { params: URLSearchParams }) {
-  const { mode, user, today, wards } = useApp();
+  const { mode, user, today, wards, source } = useApp();
   const nameWards = user ? wards.filter((w) => canSeeNames(user, w)) : [];
   const importWards = user ? wards.filter((w) => canAddNames(user, w)) : [];
   const pWard = params.get("ala") as WardId | null;
@@ -42,6 +43,17 @@ export default function MembersPage({ params }: { params: URLSearchParams }) {
   const [open, setOpen] = useState<MemberRow | null>(null);
   const [editing, setEditing] = useState(params.get("editar") === "1");
   const { members, sheets, away, loading, error, reload } = useNames(wardId, sundays);
+  // Visitantes que a ala recebeu no domingo escolhido.
+  const [visitors, setVisitors] = useState<Visitor[]>([]);
+  useEffect(() => {
+    if (!source || !wardId) return;
+    let live = true;
+    setVisitors([]);
+    source.visitors(wardId, [date]).then((r) => live && setVisitors(r[date] ?? [])).catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [source, wardId, date]);
 
   if (params.get("importar") === "1" && importWards.length > 0) return <AdminImport wards={importWards} />;
   if (!wardId) {
@@ -55,7 +67,8 @@ export default function MembersPage({ params }: { params: URLSearchParams }) {
   const rows = memberRows(members, sheets, upto, away);
   const hasSheet = !!sheets[date];
   const count = {
-    vieram: rows.filter((r) => r.status === "P" || r.status === "V").length,
+    vieram: rows.filter((r) => r.status === "P").length,
+    outra: rows.filter((r) => r.status === "V").length,
     faltaram: rows.filter((r) => r.status === "A").length,
     naosei: rows.filter((r) => r.status === undefined).length,
     semanas: rows.filter((r) => r.absentStreak >= 3).length,
@@ -64,7 +77,7 @@ export default function MembersPage({ params }: { params: URLSearchParams }) {
   const list = rows
     .filter((r) => !q || normalize(r.name).includes(q))
     .filter((r) =>
-      filter === "todos" ? true : filter === "vieram" ? r.status === "P" || r.status === "V" : filter === "faltaram" ? r.status === "A" : filter === "naosei" ? r.status === undefined : r.absentStreak >= 3,
+      filter === "todos" ? true : filter === "vieram" ? r.status === "P" : filter === "outra" ? r.status === "V" : filter === "faltaram" ? r.status === "A" : filter === "naosei" ? r.status === undefined : r.absentStreak >= 3,
     )
     .sort((a, b) => (filter === "semanas" ? b.absentStreak - a.absentStreak : 0) || a.name.localeCompare(b.name, "pt-BR"));
 
@@ -132,6 +145,20 @@ export default function MembersPage({ params }: { params: URLSearchParams }) {
               {tile("naosei", count.naosei, "Não sei", "bg-slate-100 text-slate-700 ring-2 ring-slate-300")}
               {tile("semanas", count.semanas, "3+ semanas", "bg-amber-50 text-amber-800 ring-2 ring-amber-200")}
             </div>
+            {count.outra > 0 && (
+              <button aria-pressed={filter === "outra"} onClick={() => setFilter("outra")} className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-sm font-semibold text-sky-800 ${filter === "outra" ? "bg-sky-50 ring-2 ring-sky-300" : "bg-sky-50/60"}`}>
+                <span>Foram em outra ala</span>
+                <span className="text-lg font-bold">{count.outra}</span>
+              </button>
+            )}
+            {visitors.length > 0 && (
+              <div className="rounded-xl bg-sky-50/60 px-3 py-2 text-sm text-sky-800">
+                <b>+ {visitors.length} {visitors.length === 1 ? "visitante" : "visitantes"}</b>
+                <ul className="mt-1 space-y-0.5 text-xs">
+                  {visitors.map((v, i) => <li key={i} className="truncate">{v.name} · {visitorTag(v)}</li>)}
+                </ul>
+              </div>
+            )}
             <p className="text-xs text-slate-400">
               {filter === "semanas" ? "Faltaram 3 ou mais domingos seguidos." : filter === "naosei" ? "Ninguém marcou se vieram ou não." : `Domingo ${formatDateBR(date)}.`} Bolinhas: últimos {upto.length} domingos.
             </p>

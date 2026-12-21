@@ -25,13 +25,15 @@ const visitorsDraftKey = (w: string, d: string) => `freq:rascunho-visitantes:${w
 
 const FREQUENT_WEEKS = 8;
 
-export default function ChamadaPage({ params, embedded = false }: { params: URLSearchParams; embedded?: boolean }) {
+export default function ChamadaPage({ params, embedded = false, ward, date: keptDate, onWard, onDate }: { params: URLSearchParams; embedded?: boolean; ward?: WardId; date?: string; onWard?(w: WardId): void; onDate?(d: string): void }) {
   const { mode, user, today, snapshot, saveMeeting, saveRegularity, toast, wards, source } = useApp();
   const nameWards = user ? wards.filter((w) => canSeeNames(user, w) && canWrite(user, w)) : [];
-  const pWard = params.get("ala") as WardId | null;
-  const [wardId, setWardId] = useState<WardId | undefined>(pWard && nameWards.includes(pWard) ? pWard : nameWards[0]);
-  const pDate = params.get("data");
-  const [date, setDate] = useState(pDate && isSunday(pDate) && pDate <= today ? pDate : lastSunday(today));
+  const pWard = ward ?? (params.get("ala") as WardId | null);
+  const [wardId, setWardIdRaw] = useState<WardId | undefined>(pWard && nameWards.includes(pWard) ? pWard : nameWards[0]);
+  const pDate = keptDate ?? params.get("data");
+  const [date, setDateRaw] = useState(pDate && isSunday(pDate) && pDate <= today ? pDate : lastSunday(today));
+  const setWardId = (w: WardId) => { setWardIdRaw(w); onWard?.(w); };
+  const setDate = (d: string) => { setDateRaw(d); onDate?.(d); };
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("todos");
   const [busy, setBusy] = useState(false);
@@ -245,6 +247,12 @@ export default function ChamadaPage({ params, embedded = false }: { params: URLS
               <Counter label="Pendentes" value={counts.pend} cls="bg-slate-100 text-slate-600 border-slate-200" on={filter === "pendentes"} onClick={() => setFilter(filter === "pendentes" ? "todos" : "pendentes")} />
               <Counter label="Total" value={counts.total} cls="bg-petrol-50 text-petrol-700 border-petrol-100" on={filter === "todos"} onClick={() => setFilter("todos")} />
             </div>
+            {visitors.length > 0 && (
+              <button className="block w-full rounded-xl bg-sky-50 px-3 py-1.5 text-left text-sm text-sky-800" onClick={() => { setFilter("todos"); setQuery(""); window.scrollTo({ top: 0 }); }}>
+                <b>+ {visitors.length} {visitors.length === 1 ? "visitante" : "visitantes"}</b>
+                <span className="block truncate text-xs">{visitors.map((v) => v.name).join(", ")}</span>
+              </button>
+            )}
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
               <input className="input pl-10" placeholder="Pesquisar nome…" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Pesquisar nome" />
