@@ -17,6 +17,8 @@ export default defineConfig(({ mode }) => {
         ? viteSingleFile()
         : VitePWA({
             registerType: "autoUpdate",
+            // O app fica atrás do Cloudflare Access: sem o cookie, o navegador recebe a tela de login no lugar do manifesto e não deixa instalar.
+            useCredentials: true,
             includeAssets: ["icons/*.svg", "icons/*.png"],
             manifest: {
               name: "Frequência — Estaca Pirituba",
