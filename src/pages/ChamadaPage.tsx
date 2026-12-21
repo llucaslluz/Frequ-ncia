@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, Circle, Search, X } from "lucide-react";
+import { ArrowLeft, Check, Circle, Save, Search, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { addDays, formatDateBR, isSunday, lastSunday, monthOf, sundaysInMonth } from "../../shared/dates";
 import { canSeeNames, canWrite } from "../../shared/permissions";
@@ -258,17 +258,11 @@ export default function ChamadaPage({ params, embedded = false, ward, date: kept
         <>
           <div className={`sticky top-0 z-30 mt-3 space-y-2 border-b border-slate-200 bg-white/95 py-3 backdrop-blur ${embedded ? "-mx-5 px-5" : "px-4"}`}>
             <div className="grid grid-cols-4 gap-2 text-center" aria-live="polite">
-              <Counter label="Presentes" value={counts.p} cls="bg-emerald-50 text-emerald-700 border-emerald-200" on={filter === "P"} onClick={() => setFilter(filter === "P" ? "todos" : "P")} />
+              <Counter label="Presentes" value={total} cls="bg-emerald-50 text-emerald-700 border-emerald-200" on={filter === "P"} onClick={() => setFilter(filter === "P" ? "todos" : "P")} />
               <Counter label="Ausentes" value={counts.a} cls="bg-red-50 text-red-700 border-red-200" on={filter === "A"} onClick={() => setFilter(filter === "A" ? "todos" : "A")} />
               <Counter label="Pendentes" value={counts.pend} cls="bg-slate-100 text-slate-600 border-slate-200" on={filter === "pendentes"} onClick={() => setFilter(filter === "pendentes" ? "todos" : "pendentes")} />
               <Counter label="Total" value={counts.total} cls="bg-petrol-50 text-petrol-700 border-petrol-100" on={filter === "todos"} onClick={() => setFilter("todos")} />
             </div>
-            {visitors.length > 0 && (
-              <button className="block w-full rounded-xl bg-sky-50 px-3 py-1.5 text-left text-sm text-sky-800" onClick={() => { setFilter("todos"); setQuery(""); window.scrollTo({ top: 0 }); }}>
-                <b>+ {visitors.length} {visitors.length === 1 ? "visitante" : "visitantes"}</b>
-                <span className="block truncate text-xs">{visitors.map((v) => v.name).join(", ")}</span>
-              </button>
-            )}
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
               <input className="input pl-10" placeholder="Pesquisar nome…" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Pesquisar nome" />
@@ -281,7 +275,7 @@ export default function ChamadaPage({ params, embedded = false, ward, date: kept
           </div>
 
           <div className={embedded ? "pt-2" : "px-4 pt-2"}>
-            {!q && filter === "todos" && <Visitors wardId={wardId} list={visitors} onChange={updateVisitors} />}
+            {!q && (filter === "todos" || (filter === "P" && visitors.length > 0)) && <Visitors wardId={wardId} list={visitors} onChange={updateVisitors} compact={filter !== "P"} />}
             {list.length === 0 && <InfoBox>Nenhum nome encontrado.</InfoBox>}
             <ul>
               {list.map((x) => {
@@ -327,11 +321,17 @@ export default function ChamadaPage({ params, embedded = false, ward, date: kept
             </div>
           </div>
 
-          {/* Sempre à mão, mesmo com a lista longa. */}
+          {/* Sempre à mão, mesmo com a lista longa. Com mudança por salvar, fica maior e chamativo. */}
           <div className="fixed inset-x-0 z-30 mx-auto max-w-3xl px-4" style={{ bottom: "calc(5.5rem + env(safe-area-inset-bottom, 0px))" }}>
-            <button className={`flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-base font-semibold shadow-lg ${isSaved ? "border border-emerald-200 bg-white text-emerald-700" : "bg-petrol-600 text-white active:bg-petrol-700"}`} disabled={busy || isSaved} onClick={() => finish()}>
-              <Check className="h-5 w-5" /> {isSaved ? `Salvo · ${total} presentes` : `Salvar · ${total} presentes`}
-            </button>
+            {isSaved ? (
+              <div className="mx-auto flex w-fit items-center gap-1.5 rounded-full border border-emerald-200 bg-white px-4 py-2 text-sm font-semibold text-emerald-700 shadow">
+                <Check className="h-4 w-4" /> Salvo · {total} presentes
+              </div>
+            ) : (
+              <button className="flex w-full items-center justify-center gap-2 rounded-2xl bg-amber-400 py-4 text-lg font-bold text-navy-900 shadow-xl ring-4 ring-amber-200 active:bg-amber-500" disabled={busy} onClick={() => finish()}>
+                <Save className="h-6 w-6" /> {busy ? "Salvando…" : `Salvar agora · ${total} presentes`}
+              </button>
+            )}
           </div>
         </>
       )}

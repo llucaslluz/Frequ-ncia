@@ -11,7 +11,7 @@ export function visitorTag(v: Visitor): string {
 }
 
 /** Visitantes do domingo: quem estava presente e não está na lista da ala. */
-export default function Visitors({ wardId, list, onChange }: { wardId: WardId; list: Visitor[]; onChange(next: Visitor[]): void }) {
+export default function Visitors({ wardId, list, onChange, compact = false }: { wardId: WardId; list: Visitor[]; onChange(next: Visitor[]): void; compact?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="mb-3 rounded-2xl border border-sky-100 bg-sky-50/60 p-3">
@@ -21,7 +21,7 @@ export default function Visitors({ wardId, list, onChange }: { wardId: WardId; l
           <UserPlus className="h-4 w-4" /> Adicionar
         </button>
       </div>
-      {list.length > 0 && (
+      {!compact && list.length > 0 && (
         <ul className="mt-2 space-y-1.5">
           {list.map((v, i) => (
             <li key={`${v.memberId ?? v.name}-${i}`} className="flex items-center gap-2 rounded-xl bg-white px-3 py-2">
