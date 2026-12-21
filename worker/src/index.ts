@@ -6,6 +6,8 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/") || url.pathname === "/api") {
+      // Só é alcançada com login válido (o Access fica na frente): volta para o aplicativo.
+      if (url.pathname === "/api/entrar") return new Response(null, { status: 302, headers: { Location: "/", "Cache-Control": "no-store" } });
       try {
         await ensureSchema(env.DB);
         return await handleApi(request, env);

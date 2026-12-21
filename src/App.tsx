@@ -1,6 +1,7 @@
-import { BarChart3, Home, History, PlusCircle, Settings, WifiOff, CloudUpload } from "lucide-react";
+import { BarChart3, Home, History, PlusCircle, Settings, WifiOff, CloudUpload, LogIn } from "lucide-react";
 import { Toasts } from "./components/ui";
 import { ChapelIcon } from "./components/Illustrations";
+import { LOGIN_URL } from "./data/apiSource";
 import { useApp } from "./data/store";
 import { navigate, useLocation, type Route } from "./router";
 import HomePage from "./pages/HomePage";
@@ -54,7 +55,7 @@ function BottomNav({ current }: { current: Route }) {
 }
 
 function StatusBar() {
-  const { mode, online, pending, syncNow } = useApp();
+  const { mode, online, pending, syncNow, loginExpired } = useApp();
   return (
     <div className="no-print">
       {mode === "demo" && (
@@ -65,7 +66,12 @@ function StatusBar() {
           <WifiOff className="h-4 w-4" /> Sem internet. Você pode continuar lançando; enviaremos depois.
         </div>
       )}
-      {online && pending > 0 && (
+      {online && loginExpired && (
+        <a href={LOGIN_URL} className="flex w-full items-center justify-center gap-2 bg-amber-400 px-4 py-3 text-base font-bold text-navy-900">
+          <LogIn className="h-5 w-5" /> Entrar de novo
+        </a>
+      )}
+      {online && !loginExpired && pending > 0 && (
         <button onClick={syncNow} className="flex w-full items-center justify-center gap-2 bg-petrol-700 px-4 py-1.5 text-xs font-semibold text-white">
           <CloudUpload className="h-4 w-4" /> {pending} lançamento(s) aguardando envio. Toque para sincronizar.
         </button>
@@ -75,7 +81,7 @@ function StatusBar() {
 }
 
 export default function App() {
-  const { ready, prodError, mode } = useApp();
+  const { ready, prodError, mode, loginExpired } = useApp();
   const { route, params } = useLocation();
 
   if (!ready) {
@@ -92,8 +98,14 @@ export default function App() {
       <div className="flex min-h-full flex-col items-center justify-center gap-4 p-8 text-center">
         <ChapelIcon className="h-14 w-14 text-petrol-700" />
         <h1 className="text-2xl font-bold">Frequência</h1>
-        <p className="max-w-sm text-slate-600">{prodError}</p>
-        <button className="btn-primary" onClick={() => window.location.reload()}>Tentar de novo</button>
+        {loginExpired ? (
+          <a className="btn-primary" href={LOGIN_URL}><LogIn className="h-5 w-5" /> Entrar de novo</a>
+        ) : (
+          <>
+            <p className="max-w-sm text-slate-600">{prodError}</p>
+            <button className="btn-primary" onClick={() => window.location.reload()}>Tentar de novo</button>
+          </>
+        )}
       </div>
     );
   }

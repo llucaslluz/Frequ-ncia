@@ -17,9 +17,18 @@ type OutboxItem =
   | { kind: "visitors"; wardId: WardId; date: string; list: Visitor[]; queuedAt: string };
 
 class NetworkError extends Error {}
+/**
+ * O login do Cloudflare Access venceu: ele responde com um desvio para a tela de entrada.
+ * É tratado como falta de conexão (a fila offline continua guardando), mas o app pede para entrar de novo.
+ */
+export class SessionExpiredError extends NetworkError {}
+/** Abre fora do cache do aplicativo, o que faz o Access mostrar o login; depois volta para o início. */
+export const LOGIN_URL = "/api/entrar";
 
 export class ApiSource implements DataSource {
   mode = "prod" as const;
+  /** Avisa a tela quando o login venceu (true) ou voltou a valer (false). */
+  onSession?: (expired: boolean) => void;
   constructor(private base = "/api", private storage: Storage = localStorage) {}
 
   private async req<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -28,11 +37,16 @@ export class ApiSource implements DataSource {
       res = await fetch(this.base + path, {
         ...init,
         credentials: "same-origin",
+        redirect: "manual",
         headers: { "Content-Type": "application/json", "X-Requested-With": "frequencia", ...(init.headers ?? {}) },
       });
     } catch {
       throw new NetworkError("Sem conexão com o servidor.");
     }
+    // A API nunca desvia: um desvio só pode ser o Access pedindo login.
+    const expired = res.type === "opaqueredirect";
+    this.onSession?.(expired);
+    if (expired) throw new SessionExpiredError("Seu login venceu. Toque em Entrar de novo.");
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const body: any = res.headers.get("content-type")?.includes("json") ? await res.json() : null;
     if (res.ok) return body as T;

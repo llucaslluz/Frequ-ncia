@@ -19,6 +19,8 @@ interface AppState {
   mode: Mode;
   prodAvailable: boolean;
   prodError: string | null;
+  /** O login venceu e é preciso entrar de novo. */
+  loginExpired: boolean;
   user: User | null;
   source: DataSource | null;
   snapshot: Snapshot;
@@ -57,6 +59,7 @@ export function AppProvider({ children, initialMode }: { children: ReactNode; in
   const [mode, setModeState] = useState<Mode>(initialMode ?? "demo");
   const [prodAvailable, setProdAvailable] = useState(false);
   const [prodError, setProdError] = useState<string | null>(null);
+  const [loginExpired, setLoginExpired] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [snapshot, setSnapshot] = useState<Snapshot>({ meetings: [], regularity: [] });
   const [online, setOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
@@ -82,6 +85,7 @@ export function AppProvider({ children, initialMode }: { children: ReactNode; in
         return;
       }
       const api = new ApiSource();
+      api.onSession = setLoginExpired;
       try {
         await api.me();
         if (cancelled) return;
@@ -180,6 +184,7 @@ export function AppProvider({ children, initialMode }: { children: ReactNode; in
     mode: source?.mode ?? mode,
     prodAvailable,
     prodError,
+    loginExpired,
     user,
     source,
     snapshot,
