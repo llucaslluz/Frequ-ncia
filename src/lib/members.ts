@@ -3,8 +3,8 @@ import type { Member, Marks, WardId } from "../../shared/types";
 
 /** "V" = foi à igreja em outra ala da estaca naquele domingo (marcado pela ala que o recebeu). */
 export type Mark = "P" | "A" | "V" | undefined;
-/** data -> id do membro -> ala onde esteve. */
-export type Away = Record<string, Record<string, WardId>>;
+/** data -> id do membro -> alas onde esteve. */
+export type Away = Record<string, Record<string, WardId[]>>;
 
 export interface MemberRow {
   id: string;
@@ -17,8 +17,8 @@ export interface MemberRow {
   absentStreak: number;
   present: number;
   marked: number;
-  /** Ala onde esteve no último domingo da lista, quando foi em outra ala. */
-  awayWard?: WardId;
+  /** Alas onde esteve no último domingo da lista, quando foi em outra ala. */
+  awayWards?: WardId[];
 }
 
 export function memberRows(members: Member[], sheets: Record<string, Marks>, sundays: string[], away: Away = {}): MemberRow[] {
@@ -44,7 +44,7 @@ export function memberRows(members: Member[], sheets: Record<string, Marks>, sun
       absentStreak,
       present: history.filter((h) => h === "P" || h === "V").length,
       marked: history.filter((h) => h === "P" || h === "A" || h === "V").length,
-      awayWard: last === "V" ? away[sundays[sundays.length - 1]]?.[id] : undefined,
+      awayWards: last === "V" ? away[sundays[sundays.length - 1]]?.[id] : undefined,
     };
   });
 }

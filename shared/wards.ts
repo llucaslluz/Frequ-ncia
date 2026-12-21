@@ -27,3 +27,9 @@ export function wardName(id: string | null | undefined): string {
 export function isWardId(v: unknown): v is WardId {
   return typeof v === "string" && (WARD_IDS as string[]).includes(v);
 }
+
+/** "São Domingos e Vista Verde" */
+export function wardNames(ids: WardId[]): string {
+  const n = ids.map(wardName);
+  return n.length <= 1 ? (n[0] ?? "") : `${n.slice(0, -1).join(", ")} e ${n[n.length - 1]}`;
+}

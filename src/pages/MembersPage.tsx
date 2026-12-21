@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { addDays, formatDateBR, lastSunday } from "../../shared/dates";
 import { canAddNames, canSeeNames } from "../../shared/permissions";
 import type { Member, Visitor, WardId } from "../../shared/types";
-import { WARDS, wardName } from "../../shared/wards";
+import { WARDS, wardName, wardNames } from "../../shared/wards";
 import { InfoBox, Modal } from "../components/ui";
 import { visitorTag } from "../components/Visitors";
 import { useApp } from "../data/store";
@@ -176,7 +176,7 @@ export default function MembersPage({ params }: { params: URLSearchParams }) {
                     <StatusIcon s={r.status} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium text-slate-800">{r.name}</span>
-                      {r.awayWard && <span className="block text-xs font-semibold text-sky-700">Foi em {wardName(r.awayWard)}</span>}
+                      {r.awayWards && <span className="block text-xs font-semibold text-sky-700">Foi em {wardNames(r.awayWards)}</span>}
                       <span className="mt-1 flex gap-1" aria-hidden="true">{r.history.map((h, i) => <Dot key={i} m={h} />)}</span>
                     </span>
                     {r.absentStreak >= 3 ? (
@@ -212,7 +212,7 @@ export default function MembersPage({ params }: { params: URLSearchParams }) {
                   <li key={d} className="flex items-center justify-between py-2 text-sm">
                     <span>{formatDateBR(d)}</span>
                     <span className={h === "P" ? "font-semibold text-emerald-600" : h === "V" ? "font-semibold text-sky-700" : h === "A" ? "font-semibold text-red-600" : "text-slate-400"}>
-                      {h === "P" ? "Veio" : h === "V" ? `Foi em ${away[d]?.[open.id] ? wardName(away[d][open.id]) : "outra ala"}` : h === "A" ? "Faltou" : h === null ? "Sem chamada" : "Não sei"}
+                      {h === "P" ? "Veio" : h === "V" ? `Foi em ${away[d]?.[open.id] ? wardNames(away[d][open.id]) : "outra ala"}` : h === "A" ? "Faltou" : h === null ? "Sem chamada" : "Não sei"}
                     </span>
                   </li>
                 );

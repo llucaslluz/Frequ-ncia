@@ -58,7 +58,7 @@ export interface DataSource {
   saveVisitors(wardId: WardId, date: string, list: Visitor[]): Promise<void>;
   /** Procura, nas OUTRAS alas, nomes que combinam com o texto (mínimo de 3 letras). */
   searchMembers(wardId: WardId, query: string): Promise<{ id: string; name: string; wardId: WardId }[]>;
-  /** Membros DESTA ala marcados em outra ala: data -> id do membro -> ala onde esteve. */
+  /** Membros DESTA ala marcados em outra ala: data -> id do membro -> alas onde esteve (pode ser mais de uma). */
   away(wardId: WardId, dates: string[]): Promise<Away>;
 }
-export type Away = Record<string, Record<string, WardId>>;
+export type Away = Record<string, Record<string, WardId[]>>;

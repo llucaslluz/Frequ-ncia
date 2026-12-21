@@ -4,7 +4,7 @@ import { addDays, formatDateBR, isSunday, lastSunday, monthOf, sundaysInMonth } 
 import { canSeeNames, canWrite } from "../../shared/permissions";
 import { regularityFromCounts } from "../../shared/regularity";
 import type { Marks, Visitor, WardId } from "../../shared/types";
-import { WARDS, wardName } from "../../shared/wards";
+import { WARDS, wardName, wardNames } from "../../shared/wards";
 import { InfoBox } from "../components/ui";
 import Visitors from "../components/Visitors";
 import { DuplicateError } from "../data/source";
@@ -291,7 +291,7 @@ export default function ChamadaPage({ params, embedded = false, ward, date: kept
                       </span>
                       <span className={`min-w-0 flex-1 text-base font-medium ${x.s === undefined ? "text-slate-500" : "text-slate-800"}`}>
                         {x.name}
-                        {x.s !== "P" && away[date]?.[x.id] && <span className="block text-xs font-semibold text-sky-700">Foi em {wardName(away[date][x.id])}</span>}
+                        {x.s !== "P" && away[date]?.[x.id] && <span className="block text-xs font-semibold text-sky-700">Foi em {wardNames(away[date][x.id])}</span>}
                       </span>
                     </button>
                   </li>

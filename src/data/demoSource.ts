@@ -261,7 +261,7 @@ export class DemoSource implements DataSource {
     for (const [k, list] of Object.entries(this.store.get().visitantes ?? {})) {
       const [host, d] = k.split("|") as [WardId, string];
       if (!dates.includes(d)) continue;
-      for (const v of list) if (v.kind === "outra_ala" && v.homeWardId === wardId && v.memberId) (out[d] ??= {})[v.memberId] = host;
+      for (const v of list) if (v.kind === "outra_ala" && v.homeWardId === wardId && v.memberId) ((out[d] ??= {})[v.memberId] ??= []).push(host);
     }
     return out;
   }

@@ -296,13 +296,16 @@ export class ApiSource implements DataSource {
   async searchMembers(wardId: WardId, query: string) {
     return this.req<{ id: string; name: string; wardId: WardId }[]>(`/members/search?ward=${wardId}&q=${encodeURIComponent(query)}`);
   }
-  private awayKey = (wardId: WardId) => `freq:prod:away:${wardId}`;
+  private awayKey = (wardId: WardId) => `freq:prod:away2:${wardId}`;
   async away(wardId: WardId, dates: string[]): Promise<Away> {
     const sorted = [...dates].sort();
     let out: Away = {};
     try {
       const rows = await this.req<{ member_id: string; date: string; ward_id: WardId }[]>(`/away?ward=${wardId}&from=${sorted[0]}&to=${sorted[sorted.length - 1]}`);
-      for (const r of rows) (out[r.date] ??= {})[r.member_id] = r.ward_id;
+      for (const r of rows) {
+        const list = ((out[r.date] ??= {})[r.member_id] ??= []);
+        if (!list.includes(r.ward_id)) list.push(r.ward_id);
+      }
       this.storage.setItem(this.awayKey(wardId), JSON.stringify(out));
     } catch (e) {
       if (!(e instanceof NetworkError)) throw e;

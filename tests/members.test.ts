@@ -57,13 +57,13 @@ describe("não vieram: ausentes x pendentes", () => {
 describe("membro que foi em outra ala", () => {
   const members = [{ id: "a", name: "Ana" }, { id: "b", name: "Bia" }] as never;
   const sheets = { "2026-12-06": { a: "A", b: "A" }, "2026-12-13": { a: "A", b: "A" }, "2026-12-20": { b: "A" } } as never;
-  const away = { "2026-12-06": { a: "pirituba" }, "2026-12-13": { a: "pirituba" }, "2026-12-20": { a: "pirituba" } } as never;
+  const away = { "2026-12-06": { a: ["pirituba"] }, "2026-12-13": { a: ["pirituba"] }, "2026-12-20": { a: ["pirituba", "vista-verde"] } } as never;
   const sundays = ["2026-12-06", "2026-12-13", "2026-12-20"];
   it("não conta como falta nem entra em 3+ semanas", () => {
     const [ana, bia] = memberRows(members, sheets, sundays, away);
     expect(ana.history).toEqual(["V", "V", "V"]);
     expect(ana.absentStreak).toBe(0);
-    expect(ana.awayWard).toBe("pirituba");
+    expect(ana.awayWards).toEqual(["pirituba", "vista-verde"]);
     expect(bia.absentStreak).toBe(3);
   });
   it("no relatório do mês conta como quem veio", () => {
